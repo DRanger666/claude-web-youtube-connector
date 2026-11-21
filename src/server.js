@@ -123,7 +123,7 @@ export function createServer() {
       save_as: saveAs,
       overwrite,
       wait: z.boolean().optional().describe(`Wait up to ${WAIT_SECONDS} seconds for the answer (the default). Set to false to start the request and return at once`),
-      thinking_level: z.enum(['minimal', 'low', 'medium', 'high', 'xhigh']).optional()
+      thinking_level: z.enum(['low', 'medium', 'high', 'xhigh']).optional()
         .describe('How much Gemini reasons before answering; thinking counts against the output limit and is billed as output. Unset uses the default; not every model accepts every level'),
       max_output_tokens: z.number().int().positive().optional()
         .describe('Cap on thinking plus answer tokens. Unset means the model maximum; set it only to cap what one request can cost'),
