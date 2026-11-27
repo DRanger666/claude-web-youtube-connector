@@ -3,17 +3,19 @@
 A remote MCP server that gives Claude on the web and in the Claude apps the
 YouTube tools that the [`work-with-youtube`](https://github.com/DRanger666/claude-code-youtube-skill)
 skill gives Claude Code: captions in the language spoken in the video, and
-Gemini for what captions cannot give, such as slides or on-screen text.
+Gemini, through OpenRouter, for what captions cannot give, such as slides or
+on-screen text.
 
 claude.ai can use only connectors it reaches over the internet. This server is
 meant to run on your own computer, published through Tailscale Funnel, rather
-than on a rented server. That keeps your Gemini keys on your computer, costs
+than on a rented server. That keeps your OpenRouter key on your computer, costs
 nothing while idle, and lets YouTube see an ordinary home connection; YouTube
 often blocks caption requests from data centers. The cost is that the
 connector works only while that computer is on and awake.
 
 The server adds no YouTube or Gemini logic of its own. It runs the installed
-skill's `scripts/save_captions.mjs` and `scripts/gemini_video.py`, so Claude Code
+skill's `scripts/save_captions.mjs`, `scripts/gemini_video.py` and
+`scripts/media.py`, so Claude Code
 and Claude on the web behave the same way, and a fix to the skill reaches both.
 
 ## Tools
@@ -22,21 +24,38 @@ and Claude on the web behave the same way, and a fix to the skill reaches both.
 |---|---|
 | `video_info` | Title, channel, length, and which spoken-language captions exist |
 | `captions` | Spoken-language captions as timestamped paragraphs, for the whole video or a time range; never machine-translated |
-| `gemini` | A question, or a transcript, about one clip of a video; the answer is always saved to a file |
+| `gemini` | A question, or a transcript, about one clip of a video, sent as 360p video with its sound (or the sound only, for a transcript); the answer is always saved to a file |
+| `gemini_stills` | A question about still frames at the times Claude gives, at the video's full resolution, for text and other detail; saved like `gemini` |
+| `kept_videos` | The videos downloaded for Gemini requests, with the disk each uses |
+| `delete_kept_video` | Delete one video's downloaded files |
 | `list_files` | The files in the saved-files folder |
 | `read_file` | One saved file |
 | `save_file` | Text from the chat, such as notes or a summary, saved to a file |
 
-`captions` and `gemini` also take `save_as`, a path inside the saved-files
-folder, `~/YouTube_from_Claude`. Without it, `gemini` saves under `gemini/` with
-a name made from the video, the clip and the time. That folder is the only place the connector
+`captions`, `gemini` and `gemini_stills` also take `save_as`, a path inside the
+saved-files folder, `~/YouTube_from_Claude`. Without it, the Gemini tools save
+under `gemini/` with a name made from the video, the clip or the stills' times,
+and the time. That folder is the only place the connector
 reads or writes: paths are relative to it, paths that leave it are refused, and
 an existing file is replaced only when Claude sets `overwrite`.
 
 The server also sends Claude short usage rules, which claude.ai passes on:
-captions first, Gemini only for what they lack, clips small enough for the
-Gemini quota, and a look at saved files before spending quota on a question
-answered earlier.
+captions first, Gemini only for what they lack, since every request is paid;
+small clips, stills for text; and a look at saved files before paying for a
+question answered earlier.
+
+## Media: downloaded once, kept until deleted
+
+Every Gemini request is cut from the video's files on this computer: the skill
+downloads each video once, whole (720p without sound, plus the audio track),
+the first time a request needs it, and keeps it in
+`~/.cache/work-with-youtube/videos/` until Claude deletes it with
+`delete_kept_video`. Only one download runs at a time, for Claude Code and the
+connector together. The download runs inside the request's job, so a first
+request on a long video can take minutes (about 2.5 for 78 minutes); the usage
+rules tell Claude to start it with `wait: false`. Why whole downloads rather
+than YouTube's sections, and what they cost, is in the skill's README
+("Media: each video downloaded once, whole").
 
 ## Long Gemini requests
 
@@ -52,9 +71,9 @@ longer, so each one runs as a job that writes its answer to a file:
   `FILE.running` (queued or started, with the time) or `FILE.failed` (the
   error). An answer cut off at Gemini's output limit is kept as `FILE.partial`.
 - Jobs end if the server restarts; their markers then say so.
-- The service log has a line for each Gemini attempt (the key's name, the HTTP
-  status, the time taken) and a summary of each request (settings, finish
-  reason, tokens for input, thinking and answer). Claude gets the summary with
+- The service log has a line for each Gemini attempt (the HTTP status and the
+  time taken) and a summary of each request (settings, finish reason, tokens
+  for input, thinking and answer, and the cost). Claude gets the summary with
   the answer, and in `FILE.failed` after the error.
 - The full record of every request, including Gemini's summary of its own
   thinking, is kept by the skill's script in
@@ -63,14 +82,15 @@ longer, so each one runs as a job that writes its answer to a file:
 
 ## Gemini settings
 
-`gemini` takes optional settings, which the skill's script passes to Gemini and
-records with the request:
+`gemini` and `gemini_stills` take optional settings, which the skill's script
+passes to Gemini and records with the request:
 
 | Setting | Unset means |
 |---|---|
-| `thinking_level` | the script's default level |
+| `thinking_level` | the script's default: `medium` for clips and transcripts, `low` for stills |
 | `max_output_tokens` | the model's own maximum |
-| `model` | the script's default model |
+| `model` | the script's default model, an OpenRouter model ID |
+| `detail` (stills only) | `high` |
 | `note` | no note; otherwise Claude's reason for its settings, kept in the record |
 
 The defaults live in the script only. The usage rules ask Claude to leave the
@@ -83,10 +103,10 @@ together from what the results report.
 - Linux with systemd, for running it as a service. The server itself is plain
   Node and runs anywhere Node does.
 - Node 24 and Python 3.
-- The `work-with-youtube` skill, commit `4d3c353` or later, installed by
-  following its README, including its setup script and the Gemini keys in
-  `~/.claude/secrets/work-with-youtube.env`. The connector uses the skill's
-  scripts, its keys, and the YouTube library its setup installs. It does not
+- The `work-with-youtube` skill, commit `3863993` or later, installed by
+  following its README, including its setup script, yt-dlp and ffmpeg, and the
+  OpenRouter key in `~/.claude/secrets/openrouter.env`. The connector uses the
+  skill's scripts, its key, and the YouTube library its setup installs. It does not
   need the skill's YouTube Data API key.
 - [Tailscale](https://tailscale.com), with HTTPS certificates and Funnel
   allowed for your tailnet in the admin console.
@@ -97,8 +117,10 @@ together from what the results report.
 The connector runs the skill as installed, not a copy of its own, so an update
 to the skill reaches it at once, and the two must agree on the Gemini script's
 arguments and on the lines it writes to stderr. At startup the server runs that
-script with every argument it can send and an empty clip, which the script
-rejects after reading the arguments and before doing anything else. If the
+Gemini script with every argument it can send and one deliberate fault (an
+empty clip; stills with an output limit of 0), which the script rejects after
+reading the arguments and before doing anything else, and asks the media script
+for its help text. If the
 script rejects an argument instead, the server refuses to start and says which;
 the service log shows it. `npm test` runs the same check.
 
@@ -220,8 +242,8 @@ Environment variables, all optional except `PUBLIC_URL` once it is published:
 | `FILES_DIR` | `~/YouTube_from_Claude` | The saved-files folder |
 | `STATE_DIR` | `~/.local/state/claude-web-youtube-connector` | Passphrase hash, clients and tokens |
 | `SKILL_DIR` | `~/.claude/skills/work-with-youtube` | The installed skill |
-| `PYTHON` | `python3` | Interpreter for the Gemini script, which needs only the standard library |
-| `GEMINI_WAIT_SECONDS` | `200` | How long a `gemini` call waits before returning the file's path instead |
+| `PYTHON` | `python3` | Interpreter for the skill's Python scripts, which need only the standard library |
+| `GEMINI_WAIT_SECONDS` | `200` | How long a Gemini call waits before returning the file's path instead |
 
 ## Development
 
@@ -231,7 +253,9 @@ PUBLIC_URL=http://127.0.0.1:8790 npm start
 ```
 
 Tests run against a server on a random port with scratch folders, and make no
-YouTube or Gemini calls: `test/fake-python.sh` stands in for the Gemini script
-in the job tests. They need the skill installed, since the server loads its
-scripts, and one test runs the installed Gemini script's argument check, so a
-skill too old or too new for this connector fails `npm test`.
+YouTube or Gemini calls: `test/fake-python.sh` stands in for the Gemini and
+media scripts in the job tests. They need the skill installed, since the server
+loads its scripts, and one test runs the installed scripts' argument check, so a
+skill too old or too new for this connector fails `npm test`. To test against a
+skill checkout that is not installed yet, set `SKILL_DIR` to it:
+`SKILL_DIR=../claude-code-youtube-skill npm test`.

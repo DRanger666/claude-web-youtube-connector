@@ -10,7 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { PassphraseProvider } from './auth.js';
 import { FILES_DIR, insidePath, listFiles, readText, writeText } from './files.js';
 import { MAX_RUNNING, markInterrupted, startJob } from './gemini.js';
-import { checkGeminiScript, describeVideo, transcript, videoId } from './youtube.js';
+import { checkGeminiScript, deleteKeptVideo, describeVideo, keptVideos, transcript, videoId } from './youtube.js';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT ?? 8790);
@@ -29,26 +29,50 @@ video with no usable captions.
 
 - Captions are in the language spoken in the video. If the user wants another
   language, translate them yourself rather than asking for a translation.
-- Gemini quota is limited, and failed requests use it too. Ask for a clip, not
-  a whole video. No clip length has been tested with the current model yet, and
-  the right one depends on the speech, the language and the question: start
-  with one short clip, and size the next from what its result reports. If a
-  request fails, change it rather than repeating it.
+- Every Gemini request is paid from the user's OpenRouter balance, failed ones
+  too. Ask for the clip or the stills you need, not a whole video: start with
+  one short clip, and size the next from what its result reports. If a request
+  fails, change it rather than repeating it. "OpenRouter balance too low" means
+  the user must top up their balance.
+- gemini sends Gemini a clip as 360p video with its sound (about 100 tokens a
+  second; clips up to 5 minutes were tested). Times in its answers are in video
+  time. With transcript set it sends only the sound and returns a structured
+  transcript; only 60 and 120 second clips have been tested this way, so start
+  there. A transcript marks doubt inside the text: {word?} a word whose sound
+  was poor, [unclear] sound that suggests no word, [crosstalk] voices that
+  cannot be followed. Keep the markers when you quote it. Unmarked words can
+  still be wrong on hard audio: Gemini writes some guesses that fit the context
+  without a marker.
+- gemini_stills is for anything that needs careful looking, such as text: a
+  clip shows only text about 18 pixels high or more in a 720p frame, a still
+  reads 6. Gemini's times for things seen run up to 1 second early, so to look
+  at a moment it timed at T, ask for stills at T and T+1. It writes ? for a
+  character it cannot read, but at small sizes it swaps look-alikes (5/S, 9/5,
+  8/B) without one: for a code or number that matters, ask two or three times
+  and compare, and say that agreement is not proof.
+- The first Gemini request on a video downloads the whole video to the user's
+  computer once, which takes minutes on a long one (about 2.5 for 78 minutes);
+  later requests on it start at once. When video_info shows a long video, start
+  its first request with wait set to false. kept_videos lists the downloaded
+  videos and the disk they use; when the user is done with a video, offer to
+  delete it with delete_kept_video.
 - Each gemini result ends with a line giving the settings used, the finish
-  reason, and the tokens spent on input, on thinking and on the answer. Use it,
-  with the user, to choose settings for the next request: if an answer stopped
-  at MAX_TOKENS with much of its output spent thinking, a lower thinking_level
-  may fit; if the answer itself was long, use a smaller clip; if Gemini misread
-  the video, a higher level may help. Leave the settings unset for a first
-  request. Change one for a reason, tell the user what you changed and why, and
-  put the reason in note, which is kept with the request's record. Leave
-  max_output_tokens unset unless the user wants to cap cost, and change model
-  only with the user.
-- Every gemini result is saved to a file, save_as or one the server names. A
+  reason, the tokens spent on input, on thinking and on the answer, and the
+  cost. Use it, with the user, to choose settings for the next request: if an
+  answer stopped at MAX_TOKENS with much of its output spent thinking, a lower
+  thinking_level may fit; if the answer itself was long, use a smaller clip or
+  fewer stills; if Gemini misread the video, a higher level may help (for
+  stills, higher levels cost 3-4 times as much and read no better). Leave the
+  settings unset for a first request: thinking is medium for clips and
+  transcripts, low for stills. Change one for a reason, tell the user what you
+  changed and why, and put the reason in note, which is kept with the request's
+  record. Leave max_output_tokens unset unless the user wants to cap cost, and
+  change model only with the user.
+- Every Gemini result is saved to a file, save_as or one the server names. A
   call waits up to ${WAIT_SECONDS} seconds; if Gemini is slower, it returns the file's path
   and the request keeps running. Tool calls from claude.ai run one at a time, so
-  to run several clips at once, call gemini with wait set to false for each,
-  then collect the results. The server runs ${MAX_RUNNING} Gemini requests at once
+  to run several requests at once, call them with wait set to false, then
+  collect the results. The server runs ${MAX_RUNNING} Gemini requests at once
   and queues the rest.
 - list_files shows each request's state: FILE.running (queued or started, with
   the time), FILE.failed (the error; read_file shows the summary line too),
@@ -65,7 +89,7 @@ video with no usable captions.
 Files: the user's computer has one folder for this, ${FILES_DIR}. Save there,
 with save_as or save_file, what the user wants to keep on their computer; keep
 scratch work in this chat. Before a Gemini request, check list_files for an
-answer saved earlier, because a saved answer costs no quota.`;
+answer saved earlier, because a saved answer costs nothing.`;
 
 const video = z.string().describe('YouTube URL or 11-character video ID');
 const saveAs = z.string().optional().describe(`Save the result to this path inside ${FILES_DIR}, for example Hegel/sec_75-76.md; folders are created as needed`);
@@ -73,6 +97,35 @@ const overwrite = z.boolean().optional().describe('Replace the file if it alread
 const seconds = (what) => z.number().int().min(0).describe(`${what}, in seconds from the start of the video`);
 
 const short = (text) => (text.length > 300 ? `${text.slice(0, 300)}...` : text);
+
+// Settings every Gemini tool takes, and how a request runs: as a job that
+// always writes its result to a file, waited for up to WAIT_SECONDS.
+const geminiSettings = {
+  save_as: saveAs,
+  overwrite,
+  wait: z.boolean().optional().describe(`Wait up to ${WAIT_SECONDS} seconds for the answer (the default). Set to false to start the request and return at once`),
+  thinking_level: z.enum(['low', 'medium', 'high', 'xhigh']).optional()
+    .describe('How much Gemini reasons before answering; thinking counts against the output limit and is billed as output. Unset uses the default; not every model accepts every level'),
+  max_output_tokens: z.number().int().positive().optional()
+    .describe('Cap on thinking plus answer tokens. Unset means the model maximum; set it only to cap what one request can cost'),
+  model: z.string().optional().describe('OpenRouter model ID. Unset uses the default; change it only with the user'),
+  note: z.string().optional().describe('Why you chose these settings, kept with the request\'s record'),
+};
+
+const stamp = () => new Date().toISOString().replace(/[-:]|\.\d+Z/g, '');
+
+async function runGemini(request, path, overwrite, wait) {
+  const output = insidePath(path);
+  if (existsSync(output) && !overwrite) throw new Error(`${path} already exists; set overwrite to true to replace it`);
+  const { done } = await startJob(request, output, path);
+  const later = `the result will be saved as ${path}; list_files shows its state`;
+  if (wait === false) return `Started; ${later}`;
+  const summary = await Promise.race([done, sleep(WAIT_SECONDS * 1000, null)]);
+  if (summary === null) return `Still running after ${WAIT_SECONDS} seconds; ${later}`;
+  return `${(await readText(path)).trimEnd()}\nSaved ${path} in ${FILES_DIR}\n${summary}`;
+}
+
+const downloadNote = 'The first request on a video downloads it to this computer first, which takes minutes on a long video.';
 
 // Runs a tool, turns its text or error into a result Claude can read, and logs
 // how it ended, so failures and slow calls show in the service log.
@@ -111,39 +164,59 @@ export function createServer() {
   }));
 
   server.registerTool('gemini', {
-    description: 'Ask Gemini about a clip of a YouTube video, for what captions cannot give. '
+    description: 'Ask Gemini about a clip of a YouTube video, for what captions cannot give; it sees the clip at 360p and hears it. '
       + 'Either give a prompt, or set transcript to true for a structured transcript of the clip in its original language. '
+      + 'For text or other detail, use gemini_stills instead. Paid per request. ' + downloadNote + ' '
       + 'The answer is always saved to a file, save_as or a name the server picks, and returned if it arrives in time.',
     inputSchema: {
       video,
       start: seconds('Clip start'),
       end: seconds('Clip end'),
-      prompt: z.string().optional().describe('What to ask about the clip, for example what is written on the board'),
+      prompt: z.string().optional().describe('What to ask about the clip, for example what happens when the speaker points at the board'),
       transcript: z.boolean().optional().describe('Return a transcript of the clip instead of answering a prompt'),
-      save_as: saveAs,
-      overwrite,
-      wait: z.boolean().optional().describe(`Wait up to ${WAIT_SECONDS} seconds for the answer (the default). Set to false to start the request and return at once`),
-      thinking_level: z.enum(['low', 'medium', 'high', 'xhigh']).optional()
-        .describe('How much Gemini reasons before answering; thinking counts against the output limit and is billed as output. Unset uses the default; not every model accepts every level'),
-      max_output_tokens: z.number().int().positive().optional()
-        .describe('Cap on thinking plus answer tokens. Unset means the model maximum; set it only to cap what one request can cost'),
-      model: z.string().optional().describe('Gemini model. Unset uses the default; change it only with the user'),
-      note: z.string().optional().describe('Why you chose these settings, kept with the request\'s record'),
+      ...geminiSettings,
     },
     annotations: { openWorldHint: true },
   }, ({ video, start, end, prompt, transcript: transcriptMode, save_as, overwrite, wait, ...settings }) => textResult('gemini', async () => {
     if (end <= start) throw new Error('end must be after start');
     if (!transcriptMode && !prompt) throw new Error('Give a prompt, or set transcript to true');
-    const path = save_as ?? `gemini/${videoId(video)}_${start}-${end}s_${new Date().toISOString().replace(/[-:]|\.\d+Z/g, '')}.md`;
-    const output = insidePath(path);
-    if (existsSync(output) && !overwrite) throw new Error(`${path} already exists; set overwrite to true to replace it`);
-    const { done } = await startJob({ video, start, end, prompt, transcriptMode, ...settings }, output, path);
-    const later = `the result will be saved as ${path}; list_files shows its state`;
-    if (wait === false) return `Started; ${later}`;
-    const summary = await Promise.race([done, sleep(WAIT_SECONDS * 1000, null)]);
-    if (summary === null) return `Still running after ${WAIT_SECONDS} seconds; ${later}`;
-    return `${(await readText(path)).trimEnd()}\nSaved ${path} in ${FILES_DIR}\n${summary}`;
+    const path = save_as ?? `gemini/${videoId(video)}_${start}-${end}s_${stamp()}.md`;
+    return runGemini({ video, start, end, prompt, transcriptMode, ...settings }, path, overwrite, wait);
   }));
+
+  server.registerTool('gemini_stills', {
+    description: 'Ask Gemini about still frames of a YouTube video at the times you give, at the video\'s full resolution '
+      + '(720p for most), each labelled with its time: for text, code, numbers or anything that needs careful looking. '
+      + 'About 1,300 input tokens a still; paid per request. ' + downloadNote + ' '
+      + 'The answer is always saved to a file, save_as or a name the server picks, and returned if it arrives in time.',
+    inputSchema: {
+      video,
+      times: z.array(z.number().min(0)).min(1)
+        .describe('When to take each still, in seconds from the start of the video; decimals allowed, for example [2531, 2532]'),
+      prompt: z.string().min(1).describe('What to ask about the stills, for example to copy the text on the slide exactly'),
+      detail: z.enum(['high', 'low']).optional()
+        .describe('How closely Gemini looks. Unset is high; low saves only a few percent, for many stills of large text'),
+      ...geminiSettings,
+    },
+    annotations: { openWorldHint: true },
+  }, ({ video, times, prompt, save_as, overwrite, wait, ...settings }) => textResult('gemini_stills', async () => {
+    const span = times.length === 1 ? `${times[0]}s` : `${Math.min(...times)}-${Math.max(...times)}s`;
+    const path = save_as ?? `gemini/${videoId(video)}_stills_${span}_${stamp()}.md`;
+    return runGemini({ video, stills: times, prompt, ...settings }, path, overwrite, wait);
+  }));
+
+  server.registerTool('kept_videos', {
+    description: 'List the videos downloaded to this computer for Gemini requests, with the disk each uses.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true },
+  }, () => textResult('kept_videos', () => keptVideos()));
+
+  server.registerTool('delete_kept_video', {
+    description: 'Delete the downloaded files of one video, when the user is done with it. '
+      + 'Saved answers and transcripts are kept; a later Gemini request on the video downloads it again.',
+    inputSchema: { video },
+    annotations: { destructiveHint: true },
+  }, ({ video }) => textResult('delete_kept_video', () => deleteKeptVideo(video)));
 
   server.registerTool('list_files', {
     description: `List the files saved in ${FILES_DIR} on the user's computer, or in one folder inside it.`,

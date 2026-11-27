@@ -43,9 +43,9 @@ test('a quick answer is returned and saved, under a name the server picks', asyn
   console.log = (line) => logged.push(line);
   const text = await gemini('0.1 ok').finally(() => { console.log = log; });
   const job = /^gemini job gemini\/DStYkSO4Cc0_0-60s_\d{8}T\d{6}\.md/;
-  assert.ok(logged.some((line) => job.test(line) && line.endsWith(': attempt 1 with FAKE_KEY: 200 in 0.1s')), logged.join('\n'));
+  assert.ok(logged.some((line) => job.test(line) && line.endsWith(': attempt 1: 200 in 0.1s')), logged.join('\n'));
   assert.ok(logged.some((line) => job.test(line) && / ok in \d+\.\ds$/.test(line)), logged.join('\n'));
-  assert.match(text, /^Answer for: 0\.1 ok\nSaved gemini\/DStYkSO4Cc0_0-60s_\d{8}T\d{6}\.md in \S+\nrequest fake ok; --caller connector$/);
+  assert.match(text, /^Answer for: 0\.1 ok\nSaved gemini\/DStYkSO4Cc0_0-60s_\d{8}T\d{6}\.md in \S+\nrequest fake ok; --caller connector --start 0 --end 60$/);
   assert.doesNotMatch(await listing(), /\.running/);
 });
 
@@ -61,16 +61,35 @@ test('a slow answer returns its path in time and lands on disk later', async () 
 });
 
 test('a failure is returned when it comes in time, and kept in a .failed file', async () => {
-  assert.equal(await gemini('0 fail', { save_as: 'broken.md' }), 'Fake Gemini failure\nrequest fake failed; --caller connector');
+  assert.equal(await gemini('0 fail', { save_as: 'broken.md' }), 'Fake Gemini failure\nrequest fake failed; --caller connector --start 0 --end 60');
   assert.match(await listing(), /^broken\.md\.failed: \S+ Fake Gemini failure$/m);
-  assert.match(await readFile(saved('broken.md.failed'), 'utf8'), /^\S+ Fake Gemini failure\nrequest fake failed; --caller connector\n$/);
+  assert.match(await readFile(saved('broken.md.failed'), 'utf8'), /^\S+ Fake Gemini failure\nrequest fake failed; --caller connector --start 0 --end 60\n$/);
   assert.match(await gemini('0 ok', { save_as: 'broken.md' }), /^Answer for: 0 ok/);
   assert.doesNotMatch(await listing(), /broken\.md\.failed/);
 });
 
 test('settings chosen by Claude reach the script, and its summary comes back', async () => {
   const text = await gemini('0 ok', { model: 'gemini-test', thinking_level: 'low', max_output_tokens: 30000, note: 'dense speech' });
-  assert.match(text, /\nrequest fake ok; --caller connector --model gemini-test --thinking-level low --max-output-tokens 30000 --note dense speech$/);
+  assert.match(text, /\nrequest fake ok; --caller connector --start 0 --end 60 --model gemini-test --thinking-level low --max-output-tokens 30000 --note dense speech$/);
+});
+
+test('stills go to the script as times instead of a clip, with their detail, under their own name', async () => {
+  const stills = async (extra) => (await client.callTool({
+    name: 'gemini_stills', arguments: { video: 'DStYkSO4Cc0', times: [2532.5, 2531], prompt: '0 ok', ...extra },
+  })).content[0].text;
+  assert.match(await stills({}), new RegExp(String.raw`^Answer for: 0 ok\nSaved gemini/DStYkSO4Cc0_stills_2531-2532\.5s_\d{8}T\d{6}\.md`
+    + String.raw` in \S+\nrequest fake ok; --caller connector --stills 2532\.5,2531$`));
+  assert.match(await stills({ detail: 'low', thinking_level: 'medium', save_as: 'slide.md' }),
+    /\nrequest fake ok; --caller connector --stills 2532\.5,2531 --thinking-level medium --detail low$/);
+  const refused = await client.callTool({ name: 'gemini_stills', arguments: { video: 'DStYkSO4Cc0', times: [], prompt: 'x' } });
+  assert.equal(refused.isError, true);
+});
+
+test('kept videos are listed, and one is deleted by its link or ID', async () => {
+  const call = async (name, args = {}) => (await client.callTool({ name, arguments: args })).content[0].text;
+  assert.equal(await call('kept_videos'), 'DStYkSO4Cc0  339 MB  (audio.webm 38 MB, video.mp4 301 MB)\n1 video kept, 339 MB in /kept');
+  assert.equal(await call('delete_kept_video', { video: 'https://youtu.be/DStYkSO4Cc0' }), 'Deleted the kept files of DStYkSO4Cc0, 339 MB');
+  assert.equal(await call('delete_kept_video', { video: 'aaaaaaaaaaa' }), 'No kept files for aaaaaaaaaaa');
 });
 
 test('without waiting, several requests start at once and three run at a time', async () => {

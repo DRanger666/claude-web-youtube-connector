@@ -34,7 +34,8 @@ test('lists exactly the YouTube tools and sends the usage rules', async () => {
   const client = await connect();
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((tool) => tool.name).sort(),
-    ['captions', 'gemini', 'list_files', 'read_file', 'save_file', 'video_info']);
+    ['captions', 'delete_kept_video', 'gemini', 'gemini_stills', 'kept_videos', 'list_files', 'read_file', 'save_file',
+      'video_info']);
   assert.match(client.getInstructions(), /captions first and Gemini only/);
   await client.close();
 });
