@@ -43,6 +43,30 @@ video with no usable captions.
   cannot be followed. Keep the markers when you quote it. Unmarked words can
   still be wrong on hard audio: Gemini writes some guesses that fit the context
   without a marker.
+- Thinking for a transcript: leave thinking_level unset for a clip's first
+  transcript (medium), and never use low, which sometimes did not think at all
+  and then marked no doubt. You asked Gemini because captions are missing or
+  poor, so nothing is there to check the answer against, and the user may not
+  be checking either: judge it yourself, from thinking tokens near 0 in the
+  summary line; a language or script that does not fit the title, description
+  or channel; many {word?} or [unclear] marks, or a thought summary unsure who
+  is speaking, which language it is, or what is said; sentences that do not
+  follow, repeated segments, or times out of order; or a name, term, date or
+  claim out of place against your own knowledge of the subject (check facts
+  with a web search where you can; speakers can be wrong or surprising, so this
+  flags a possible mishearing and is never a reason to rewrite the transcript).
+  When you see such signs, tell the user which, and ask whether to send that
+  clip again at high, with a rough cost (at least the first request's). Say
+  that high has not been tested on transcripts: it may hear better, or guess
+  more from the context and mark less doubt. Do not resend until the user
+  agrees; then put the reason in note and compare the answers: where they
+  differ, give both readings as doubtful; where they agree, that is not proof.
+  The title, description or what the user said may be a reason to ask about
+  high before the first request, only as a hint, since you cannot hear the
+  audio. At any level, tell the user what remains uncertain (marked words,
+  differences between answers, and that a Gemini transcript is unverified); if
+  one spot matters, you can offer it for the user to check and carry on either
+  way.
 - gemini_stills is for anything that needs careful looking, such as text: a
   clip shows only text about 18 pixels high or more in a 720p frame, a still
   reads 6. Gemini's times for things seen run up to 1 second early, so to look
@@ -62,7 +86,8 @@ video with no usable captions.
   answer stopped at MAX_TOKENS with much of its output spent thinking, a lower
   thinking_level may fit; if the answer itself was long, use a smaller clip or
   fewer stills; if Gemini misread the video, a higher level may help (for
-  stills, higher levels cost 3-4 times as much and read no better). Leave the
+  stills, higher levels cost 3-4 times as much and read no better; for
+  transcripts, see Thinking for a transcript above). Leave the
   settings unset for a first request: thinking is medium for clips and
   transcripts, low for stills. Change one for a reason, tell the user what you
   changed and why, and put the reason in note, which is kept with the request's
