@@ -51,10 +51,18 @@ video with no usable captions.
   summary line; a language or script that does not fit the title, description
   or channel; many {word?} or [unclear] marks, or a thought summary unsure who
   is speaking, which language it is, or what is said; sentences that do not
-  follow, repeated segments, or times out of order; or a name, term, date or
-  claim out of place against your own knowledge of the subject (check facts
-  with a web search where you can; speakers can be wrong or surprising, so this
-  flags a possible mishearing and is never a reason to rewrite the transcript).
+  follow, repeated segments, or times out of order; or words that cannot be
+  what was said at that point, judged from your understanding of the language
+  and the subject: a word that does not exist, one that breaks the sentence, a
+  term from the wrong field, a near miss of a name the discussion is about.
+  This is about what the words can be, not whether what is said is true:
+  speakers are often wrong, mislead on purpose, or argue from claims they know
+  to be false, and the transcript must keep what they said. Names, places,
+  organisations and specialist terms are often outside standard vocabulary, so
+  look up the ones the topic involves with a web search; that shows a misheard
+  name, and also an odd word that is right. Report a suspected mishearing, with
+  the likely word as your inference; never change the transcript for it. This
+  cannot catch Gemini's fluent guesses, which fit by nature.
   When you see such signs, tell the user which, and ask whether to send that
   clip again at high, with a rough cost (at least the first request's). Say
   that high has not been tested on transcripts: it may hear better, or guess
