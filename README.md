@@ -15,7 +15,7 @@ connector works only while that computer is on and awake.
 
 The server adds no YouTube or Gemini logic of its own. It runs the installed
 skill's `scripts/save_captions.mjs`, `scripts/gemini_video.py` and
-`scripts/media.py`, so Claude Code
+`scripts/store.py`, so Claude Code
 and Claude on the web behave the same way, and a fix to the skill reaches both.
 
 ## Tools
@@ -24,61 +24,84 @@ and Claude on the web behave the same way, and a fix to the skill reaches both.
 |---|---|
 | `video_info` | Title, channel, length, and which spoken-language captions exist |
 | `captions` | Spoken-language captions as timestamped paragraphs, for the whole video or a time range; never machine-translated |
-| `gemini` | A question, or a transcript, about one clip of a video, sent as 360p video with its sound (or the sound only, for a transcript); the answer is always saved to a file |
+| `gemini` | A question, or a transcript, about one clip of a video, sent as 360p video with its sound (or the sound only, for a transcript); the answer is always saved in the store |
 | `gemini_stills` | A question about still frames at the times Claude gives, at the video's full resolution, for text and other detail; saved like `gemini` |
-| `kept_videos` | The videos downloaded for Gemini requests, with the disk each uses |
-| `delete_kept_video` | Delete one video's downloaded files |
+| `stored_videos` | The videos in the store: title, saved answers, kept media and their size, last use |
+| `video_material` | One video's saved answers (span, settings, date, cost, state) and kept media, and this server's requests for it |
+| `read_material` | One saved answer, or its record |
+| `delete_video_media` | Delete a video's kept media, or only its video stream; its answers stay |
+| `delete_answer` | Delete one saved answer and its record, when the user asks |
 | `list_files` | The files in the saved-files folder |
 | `read_file` | One saved file |
 | `save_file` | Text from the chat, such as notes or a summary, saved to a file |
 
+## The store
+
+Gemini's answers and the media they are cut from are kept by the skill's
+scripts in its store, `~/YouTube_store` (or `$YOUTUBE_STORE`), shared with
+Claude Code: one folder per video, with every answer, one-off questions
+included, its record beside it, and the video's media. The connector reads and
+deletes there only through the skill's `store.py`, passing video IDs after
+`--`. Media are deleted only when Claude is asked to, answers only when the
+user asks. The layout, and why only media and answers are kept, is in the
+skill's README ("The store").
+
+The skill downloads each video once, whole (720p without sound, plus the audio
+track), the first time a request needs it. Only one download runs at a time,
+for Claude Code and the connector together. The download runs inside the
+request's job, so a first request on a long video can take minutes (about 2.5
+for 78 minutes); the usage rules tell Claude to start it with `wait: false`.
+Before a download, its size is checked against the store's limits (5 GB of kept
+media, 5 GB of disk left free, in its `settings.json`). Over the media limit,
+the request is refused with the kept videos listed least recently used first,
+and the usage rules tell Claude to ask the user what to delete, or whether to
+send the request again with `allow_over_media_limit`. The free-space limit is
+never passed.
+
+## The saved-files folder
+
 `captions`, `gemini` and `gemini_stills` also take `save_as`, a path inside the
-saved-files folder, `~/YouTube_from_Claude`. Without it, the Gemini tools save
-under `gemini/` with a name made from the video, the clip or the stills' times,
-and the time. That folder is the only place the connector
-reads or writes: paths are relative to it, paths that leave it are refused, and
-an existing file is replaced only when Claude sets `overwrite`.
+saved-files folder, `~/YouTube_from_Claude`, for files the user wants to keep
+there; for the Gemini tools it is a copy, since the store keeps every answer.
+`save_file`, `list_files` and `read_file` work in the same folder. Paths are
+relative to it, paths that leave it are refused, and an existing file is
+replaced only when Claude sets `overwrite`.
 
 The server also sends Claude short usage rules, which claude.ai passes on:
 captions first, Gemini only for what they lack, since every request is paid;
-small clips, stills for text; and a look at saved files before paying for a
+small clips, stills for text; and a look at the store before paying for a
 question answered earlier.
-
-## Media: downloaded once, kept until deleted
-
-Every Gemini request is cut from the video's files on this computer: the skill
-downloads each video once, whole (720p without sound, plus the audio track),
-the first time a request needs it, and keeps it in
-`~/.cache/work-with-youtube/videos/` until Claude deletes it with
-`delete_kept_video`. Only one download runs at a time, for Claude Code and the
-connector together. The download runs inside the request's job, so a first
-request on a long video can take minutes (about 2.5 for 78 minutes); the usage
-rules tell Claude to start it with `wait: false`. Why whole downloads rather
-than YouTube's sections, and what they cost, is in the skill's README
-("Media: each video downloaded once, whole").
 
 ## Long Gemini requests
 
 claude.ai stops waiting for a tool after about 230 seconds (observed, not
 documented), and runs one tool call at a time. A Gemini request can take
-longer, so each one runs as a job that writes its answer to a file:
+longer, so each one runs as a job, and the skill's script saves its answer in
+the store:
 
 - By default the call waits up to 200 seconds. If the answer arrives, Claude
-  gets it; if not, Claude gets the file's path and the request keeps running.
+  gets it; if not, Claude gets the answer's name in the store and the request
+  keeps running.
 - With `wait: false` the call returns at once, so Claude can start several clips
   and collect them later. Three requests run at a time; the rest queue.
-- While a request has no answer, `list_files` shows a marker beside its file:
-  `FILE.running` (queued or started, with the time) or `FILE.failed` (the
-  error). An answer cut off at Gemini's output limit is kept as `FILE.partial`.
-- Jobs end if the server restarts; their markers then say so.
+- `video_material` shows each answer's state: running, ok, `partial` (cut off
+  at Gemini's output limit) or failed (only its record). It also lists this
+  server's requests for the video since it started, which covers what the store
+  cannot show: requests still queued here, and ones that failed before reaching
+  Gemini, such as a download refused over the media limit.
+- An identical request (same video, span or stills, prompt and settings) sent
+  while one is running, from here or from Claude Code, waits for it and returns
+  its answer; `repeat` sends it anyway.
+- Jobs end if the server restarts. The store marks a running request with its
+  process ID, so a request whose process is gone no longer shows as running.
 - The service log has a line for each Gemini attempt (the HTTP status and the
   time taken) and a summary of each request (settings, finish reason, tokens
   for input, thinking and answer, and the cost). Claude gets the summary with
-  the answer, and in `FILE.failed` after the error.
+  the answer, or after the error.
 - The full record of every request, including Gemini's summary of its own
-  thinking, is kept by the skill's script in
-  `~/.claude/mcp-servers/youtube/state/gemini-requests.jsonl`, with the caller
-  given as `connector`; see the skill's README.
+  thinking, is kept by the skill's script beside the answer and in the store's
+  `gemini-requests.jsonl`, with the caller given as `connector`; see the
+  skill's README.
 
 ## Gemini settings
 
@@ -92,6 +115,8 @@ passes to Gemini and records with the request:
 | `model` | the script's default model, an OpenRouter model ID |
 | `detail` (stills only) | `high` |
 | `note` | no note; otherwise Claude's reason for its settings, kept in the record |
+| `allow_over_media_limit` | the kept-media limit applies; set only after the user agrees |
+| `repeat` | an identical running request is waited for and its answer returned |
 
 The defaults live in the script only. The usage rules ask Claude to leave the
 settings unset at first, to change one for a reason it tells you and writes in
@@ -100,10 +125,10 @@ together from what the results report.
 
 ## Requirements
 
-- Linux with systemd, for running it as a service. The server itself is plain
-  Node and runs anywhere Node does.
+- Linux, since the skill's store needs a case-sensitive file system, with
+  systemd for running it as a service.
 - Node 24 and Python 3.
-- The `work-with-youtube` skill, commit `3863993` or later, installed by
+- The `work-with-youtube` skill, commit `3da6ab3` or later, installed by
   following its README, including its setup script, yt-dlp and ffmpeg, and the
   OpenRouter key in `~/.claude/secrets/openrouter.env`. The connector uses the
   skill's scripts, its key, and the YouTube library its setup installs. It does not
@@ -119,7 +144,7 @@ to the skill reaches it at once, and the two must agree on the Gemini script's
 arguments and on the lines it writes to stderr. At startup the server runs that
 Gemini script with every argument it can send and one deliberate fault (an
 empty clip; stills with an output limit of 0), which the script rejects after
-reading the arguments and before doing anything else, and asks the media script
+reading the arguments and before doing anything else, and asks the store script
 for its help text. If the
 script rejects an argument instead, the server refuses to start and says which;
 the service log shows it. `npm test` runs the same check.
@@ -243,7 +268,8 @@ Environment variables, all optional except `PUBLIC_URL` once it is published:
 | `STATE_DIR` | `~/.local/state/claude-web-youtube-connector` | Passphrase hash, clients and tokens |
 | `SKILL_DIR` | `~/.claude/skills/work-with-youtube` | The installed skill |
 | `PYTHON` | `python3` | Interpreter for the skill's Python scripts, which need only the standard library |
-| `GEMINI_WAIT_SECONDS` | `200` | How long a Gemini call waits before returning the file's path instead |
+| `GEMINI_WAIT_SECONDS` | `200` | How long a Gemini call waits before returning the answer's name instead |
+| `YOUTUBE_STORE` | `~/YouTube_store` | The skill's store, read by the skill's scripts |
 
 ## Development
 
@@ -254,7 +280,7 @@ PUBLIC_URL=http://127.0.0.1:8790 npm start
 
 Tests run against a server on a random port with scratch folders, and make no
 YouTube or Gemini calls: `test/fake-python.sh` stands in for the Gemini and
-media scripts in the job tests. They need the skill installed, since the server
+store scripts in the job tests, with a scratch store. They need the skill installed, since the server
 loads its scripts, and one test runs the installed scripts' argument check, so a
 skill too old or too new for this connector fails `npm test`. To test against a
 skill checkout that is not installed yet, set `SKILL_DIR` to it:

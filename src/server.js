@@ -6,11 +6,15 @@ import { getOAuthProtectedResourceMetadataUrl, mcpAuthRouter } from '@modelconte
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
 import { z } from 'zod';
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { PassphraseProvider } from './auth.js';
 import { FILES_DIR, insidePath, listFiles, readText, writeText } from './files.js';
-import { MAX_RUNNING, markInterrupted, startJob } from './gemini.js';
-import { checkGeminiScript, deleteKeptVideo, describeVideo, keptVideos, transcript, videoId } from './youtube.js';
+import { MAX_RUNNING, fileName, jobsFor, startJob } from './gemini.js';
+import {
+  checkGeminiScript, deleteAnswer, deleteVideoMedia, describeVideo, readMaterial, storedVideos, transcript, videoId,
+  videoMaterial,
+} from './youtube.js';
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT ?? 8790);
@@ -83,11 +87,19 @@ video with no usable captions.
   8/B) without one: for a code or number that matters, ask two or three times
   and compare, and say that agreement is not proof.
 - The first Gemini request on a video downloads the whole video to the user's
-  computer once, which takes minutes on a long one (about 2.5 for 78 minutes);
-  later requests on it start at once. When video_info shows a long video, start
-  its first request with wait set to false. kept_videos lists the downloaded
-  videos and the disk they use; when the user is done with a video, offer to
-  delete it with delete_kept_video.
+  computer once, into the store, which takes minutes on a long one (about 2.5
+  for 78 minutes); later requests on it start at once. When video_info shows a
+  long video, start its first request with wait set to false. A transcript
+  needs only the audio.
+- Before a download, its size is checked against the store's limits: 5 GB of
+  kept media in all, and 5 GB of disk left free. Over the first, the request
+  stops before downloading and lists the kept videos, least recently used
+  first, with their sizes. Show the user that list and ask what to do; never
+  choose for them. They can delete media with delete_video_media (video_only
+  keeps the audio, enough for transcripts; answers always stay), or, only if
+  they agree, you can send the request again with allow_over_media_limit. The
+  free-space limit is never passed. When the user is done with a video, offer
+  to delete its media.
 - Each gemini result ends with a line giving the settings used, the finish
   reason, the tokens spent on input, on thinking and on the answer, and the
   cost. Use it, with the user, to choose settings for the next request: if an
@@ -101,31 +113,43 @@ video with no usable captions.
   changed and why, and put the reason in note, which is kept with the request's
   record. Leave max_output_tokens unset unless the user wants to cap cost, and
   change model only with the user.
-- Every Gemini result is saved to a file, save_as or one the server names. A
-  call waits up to ${WAIT_SECONDS} seconds; if Gemini is slower, it returns the file's path
-  and the request keeps running. Tool calls from claude.ai run one at a time, so
-  to run several requests at once, call them with wait set to false, then
-  collect the results. The server runs ${MAX_RUNNING} Gemini requests at once
-  and queues the rest.
-- list_files shows each request's state: FILE.running (queued or started, with
-  the time), FILE.failed (the error; read_file shows the summary line too),
-  FILE.partial (an answer cut off). Check back later, scheduling a check-in if
-  you can, and read the finished files.
-  Do not start a request again while it is still running. A request can take
-  several minutes, longer when Gemini is overloaded and the server retries, so
-  a .running file a few minutes old is not stuck.
-- A .failed file that says "Gemini overloaded" is worth retrying a few
-  minutes later. Other errors repeat, so change the request instead.
+- Every Gemini answer, of any kind, is saved in the store on the user's
+  computer, with its record. A call waits up to ${WAIT_SECONDS} seconds; if
+  Gemini is slower, it returns the answer's name and the request keeps
+  running. Tool calls from claude.ai run one at a time, so to run several
+  requests at once, call them with wait set to false, then collect the
+  results. The server runs ${MAX_RUNNING} Gemini requests at once and queues
+  the rest.
+- video_material shows a video's saved answers, each with its span, settings,
+  date, cost and state: ok, partial (cut off; do not rely on it), failed (only
+  its record) or running; and this server's requests for the video, queued
+  ones and ones that failed before reaching Gemini included. read_material
+  reads an answer, or its record (NAME.record.json). Check back later,
+  scheduling a check-in if you can, and read the finished answers. Do not
+  start a request again while it is still running: a request can take several
+  minutes, longer when Gemini is overloaded and the server retries. An
+  identical request (same video, span or stills, prompt and settings) waits
+  for the running one and returns its answer; repeat sends it anyway, for a
+  second, independent answer.
+- A failure that says "Gemini overloaded" is worth retrying a few minutes
+  later. Other errors repeat, so change the request instead.
+- A transcript marked OLDER prompt was made with an earlier transcript prompt:
+  usable, but tell the user. Delete an answer with delete_answer only when the
+  user asks.
 - Cite captions with their timestamped links. Say which observations came from
   Gemini, and say when only part of a video was processed.
 
-Files: the user's computer has one folder for this, ${FILES_DIR}. Save there,
-with save_as or save_file, what the user wants to keep on their computer; keep
-scratch work in this chat. Before a Gemini request, check list_files for an
-answer saved earlier, because a saved answer costs nothing.`;
+Saved answers: before a Gemini request, check video_material (or
+stored_videos for every video) for an answer saved earlier, because a saved
+answer costs nothing.
+
+Files: the user's computer also has a folder for the user's own files,
+${FILES_DIR}. Save there, with save_as or save_file, what the user wants to
+keep; keep scratch work in this chat.`;
 
 const video = z.string().describe('YouTube URL or 11-character video ID');
 const saveAs = z.string().optional().describe(`Save the result to this path inside ${FILES_DIR}, for example Hegel/sec_75-76.md; folders are created as needed`);
+const answerName = z.string().describe('The answer\'s name as video_material shows it, or that name followed by .record.json for its record');
 const overwrite = z.boolean().optional().describe('Replace the file if it already exists');
 const seconds = (what) => z.number().int().min(0).describe(`${what}, in seconds from the start of the video`);
 
@@ -143,19 +167,34 @@ const geminiSettings = {
     .describe('Cap on thinking plus answer tokens. Unset means the model maximum; set it only to cap what one request can cost'),
   model: z.string().optional().describe('OpenRouter model ID. Unset uses the default; change it only with the user'),
   note: z.string().optional().describe('Why you chose these settings, kept with the request\'s record'),
+  allow_over_media_limit: z.boolean().optional()
+    .describe('Allow this one download past the store\'s kept-media limit. Set it only after the user has seen the kept videos the refusal lists and agrees'),
+  repeat: z.boolean().optional()
+    .describe('Send even if an identical request is running, for a second, independent answer; unset, the request waits for that one and returns its answer'),
 };
 
-const stamp = () => new Date().toISOString().replace(/[-:]|\.\d+Z/g, '');
-
-async function runGemini(request, path, overwrite, wait) {
-  const output = insidePath(path);
-  if (existsSync(output) && !overwrite) throw new Error(`${path} already exists; set overwrite to true to replace it`);
-  const { done } = await startJob(request, output, path);
-  const later = `the result will be saved as ${path}; list_files shows its state`;
-  if (wait === false) return `Started; ${later}`;
+// The answer is saved in the store in any case; save_as is a copy for the user.
+async function runGemini(request, label, saveAs, overwrite, wait) {
+  const output = saveAs === undefined ? undefined : insidePath(saveAs);
+  if (output && existsSync(output) && !overwrite) throw new Error(`${saveAs} already exists; set overwrite to true to replace it`);
+  const { allow_over_media_limit: allowOverMediaLimit, repeat, ...rest } = request;
+  const { job, answer, done } = startJob({ ...rest, allowOverMediaLimit, repeat, output }, label);
+  const id = videoId(request.video);
+  const where = `video_material for ${id} shows its state, and read_material reads it`;
+  const named = (path) => `the answer will be saved in the store as ${fileName(path)}`;
+  const copy = output ? ` and copied to ${saveAs} in ${FILES_DIR}` : '';
+  if (wait === false) {
+    if (job.state === 'queued') return `Queued behind ${MAX_RUNNING} running requests; ${where} once it starts`;
+    const path = await Promise.race([answer, done.then(() => null, () => null)]);
+    if (path === null) await done; // it ended without naming one: report how
+    return `Started; ${named(path)}; ${where}`;
+  }
   const summary = await Promise.race([done, sleep(WAIT_SECONDS * 1000, null)]);
-  if (summary === null) return `Still running after ${WAIT_SECONDS} seconds; ${later}`;
-  return `${(await readText(path)).trimEnd()}\nSaved ${path} in ${FILES_DIR}\n${summary}`;
+  if (summary === null) {
+    return `Still ${job.state} after ${WAIT_SECONDS} seconds; ${job.path ? `${named(job.path)}; ` : ''}${where}`;
+  }
+  const text = (await readFile(job.path, 'utf8')).trimEnd();
+  return `${text}\nSaved in the store as ${fileName(job.path)}${copy}\n${summary}`;
 }
 
 const downloadNote = 'The first request on a video downloads it to this computer first, which takes minutes on a long video.';
@@ -213,8 +252,8 @@ export function createServer() {
   }, ({ video, start, end, prompt, transcript: transcriptMode, save_as, overwrite, wait, ...settings }) => textResult('gemini', async () => {
     if (end <= start) throw new Error('end must be after start');
     if (!transcriptMode && !prompt) throw new Error('Give a prompt, or set transcript to true');
-    const path = save_as ?? `gemini/${videoId(video)}_${start}-${end}s_${stamp()}.md`;
-    return runGemini({ video, start, end, prompt, transcriptMode, ...settings }, path, overwrite, wait);
+    const label = `${videoId(video)} ${transcriptMode ? 'transcript' : 'question'} ${start}-${end}s`;
+    return runGemini({ video, start, end, prompt, transcriptMode, ...settings }, label, save_as, overwrite, wait);
   }));
 
   server.registerTool('gemini_stills', {
@@ -234,22 +273,47 @@ export function createServer() {
     annotations: { openWorldHint: true },
   }, ({ video, times, prompt, save_as, overwrite, wait, ...settings }) => textResult('gemini_stills', async () => {
     const span = times.length === 1 ? `${times[0]}s` : `${Math.min(...times)}-${Math.max(...times)}s`;
-    const path = save_as ?? `gemini/${videoId(video)}_stills_${span}_${stamp()}.md`;
-    return runGemini({ video, stills: times, prompt, ...settings }, path, overwrite, wait);
+    const label = `${videoId(video)} stills ${span}`;
+    return runGemini({ video, stills: times, prompt, ...settings }, label, save_as, overwrite, wait);
   }));
 
-  server.registerTool('kept_videos', {
-    description: 'List the videos downloaded to this computer for Gemini requests, with the disk each uses.',
+  server.registerTool('stored_videos', {
+    description: 'List the videos in the store on this computer, most recently used first: title, number of saved '
+      + 'Gemini answers, kept media and the disk they use, last use; and the total against the media limit.',
     inputSchema: {},
     annotations: { readOnlyHint: true },
-  }, () => textResult('kept_videos', () => keptVideos()));
+  }, () => textResult('stored_videos', () => storedVideos()));
 
-  server.registerTool('delete_kept_video', {
-    description: 'Delete the downloaded files of one video, when the user is done with it. '
-      + 'Saved answers and transcripts are kept; a later Gemini request on the video downloads it again.',
+  server.registerTool('video_material', {
+    description: 'One video\'s saved Gemini answers, each with its span, settings, date, cost and state, its kept media, '
+      + 'and this server\'s requests for it. Check it before a Gemini request: a saved answer costs nothing.',
     inputSchema: { video },
+    annotations: { readOnlyHint: true },
+  }, ({ video }) => textResult('video_material', async () => {
+    const text = await videoMaterial(video);
+    const jobs = jobsFor(videoId(video));
+    return jobs.length > 0 ? `${text}\n\nRequests from this server since it started:\n${jobs.join('\n')}` : text;
+  }));
+
+  server.registerTool('read_material', {
+    description: 'Read one saved Gemini answer of a video, or its record, by the name video_material shows.',
+    inputSchema: { video, name: answerName },
+    annotations: { readOnlyHint: true },
+  }, ({ video, name }) => textResult('read_material', () => readMaterial(video, name)));
+
+  server.registerTool('delete_video_media', {
+    description: 'Delete a video\'s kept media, when the user is done with it or chooses it to make room. Its saved answers '
+      + 'are kept; a later Gemini request on the video downloads it again. With video_only, only the video stream is '
+      + 'deleted and the audio kept, which is enough for transcripts. Refused while a request on the video runs.',
+    inputSchema: { video, video_only: z.boolean().optional().describe('Delete only the video stream, keeping the audio') },
     annotations: { destructiveHint: true },
-  }, ({ video }) => textResult('delete_kept_video', () => deleteKeptVideo(video)));
+  }, ({ video, video_only }) => textResult('delete_video_media', () => deleteVideoMedia(video, video_only)));
+
+  server.registerTool('delete_answer', {
+    description: 'Delete one saved Gemini answer of a video, with its record. Only when the user asks for that answer to be deleted.',
+    inputSchema: { video, name: z.string().describe('The answer\'s name as video_material shows it') },
+    annotations: { destructiveHint: true },
+  }, ({ video, name }) => textResult('delete_answer', () => deleteAnswer(video, name)));
 
   server.registerTool('list_files', {
     description: `List the files saved in ${FILES_DIR} on the user's computer, or in one folder inside it.`,
@@ -318,6 +382,5 @@ export function createApp() {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   await checkGeminiScript();
-  await markInterrupted(FILES_DIR);
   createApp().listen(PORT, HOST, () => console.log(`YouTube connector on http://${HOST}:${PORT}/mcp for ${MCP_URL}`));
 }

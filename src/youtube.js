@@ -8,7 +8,7 @@ import { join } from 'node:path';
 export const SKILL_DIR = process.env.SKILL_DIR ?? join(homedir(), '.claude/skills/work-with-youtube');
 const captions = await import(join(SKILL_DIR, 'scripts/save_captions.mjs'));
 const GEMINI_SCRIPT = join(SKILL_DIR, 'scripts/gemini_video.py');
-const MEDIA_SCRIPT = join(SKILL_DIR, 'scripts/media.py');
+const STORE_SCRIPT = join(SKILL_DIR, 'scripts/store.py');
 const GEMINI_TIMEOUT_MS = 15 * 60 * 1000;
 
 export function videoId(video) {
@@ -65,44 +65,69 @@ export const GEMINI_SETTINGS = ['model', 'thinking_level', 'max_output_tokens', 
 
 const python = () => process.env.PYTHON ?? 'python3';
 
-// A clip is start and end; stills are a list of times instead.
-function geminiArgs({ video, start, end, stills, prompt, transcriptMode, output, ...settings }) {
+// A clip is start and end; stills are a list of times instead. The script
+// saves the answer in the store in any case; output is a copy for the user.
+function geminiArgs({ video, start, end, stills, prompt, transcriptMode, output, allowOverMediaLimit, repeat, ...settings }) {
   const args = [GEMINI_SCRIPT, '--video-url', watchUrl(videoId(video)), '--caller', 'connector'];
   args.push(...(stills ? ['--stills', stills.join(',')] : ['--start', String(start), '--end', String(end)]));
   args.push(...(transcriptMode ? ['--transcript'] : ['--prompt', prompt]));
   if (output) args.push('--output', output);
+  if (allowOverMediaLimit) args.push('--allow-over-media-limit');
+  if (repeat) args.push('--repeat');
   for (const name of GEMINI_SETTINGS) {
     if (settings[name] !== undefined) args.push(`--${name.replaceAll('_', '-')}`, String(settings[name]));
   }
   return args;
 }
 
-// The script reports each attempt on its own stderr line, as it happens, then
-// a summary of the request, and ends with the reason when it fails; onLog gets
-// every line, the error only the last.
+// The error a Gemini request ended with. The script's summary line
+// ("request ...") comes just before it, and the error can take several lines,
+// such as the kept videos to choose from when a download would pass the media
+// limit; without a summary (arguments refused), it is the last line.
+export function scriptError(stderr, fallback) {
+  const lines = String(stderr).trim().split('\n');
+  const summary = lines.findLastIndex((line) => line.startsWith('request '));
+  return (summary >= 0 ? lines.slice(summary + 1) : lines.slice(-1)).join('\n').trim() || fallback;
+}
+
+// The script names the answer's file in the store first ("answer: PATH"),
+// reports each attempt on its own stderr line as it happens, then a summary
+// of the request, and ends with the reason when it fails; onLog gets every
+// line.
 export function askGemini(request, onLog = () => {}) {
   return new Promise((resolve, reject) => {
     const child = execFile(python(), geminiArgs(request), { timeout: GEMINI_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
-      (error, stdout, stderr) => (error ? reject(new Error(stderr.trim().split('\n').at(-1) || error.message)) : resolve(stdout.trim())));
+      (error, stdout, stderr) => (error ? reject(new Error(scriptError(stderr, error.message))) : resolve(stdout.trim())));
     createInterface({ input: child.stderr }).on('line', onLog);
   });
 }
 
-// Kept videos: the skill's media script lists them with their sizes, or
-// deletes one's files (waiting for a download of it to finish first).
-function runMedia(args) {
+// The store: the skill's store script lists the videos, shows and reads a
+// video's saved answers, and deletes media or an answer. IDs go after --,
+// since one can start with -.
+const MAX_READ_CHARS = 500_000;
+
+function runStore(args) {
   return new Promise((resolve, reject) => {
-    execFile(python(), [MEDIA_SCRIPT, ...args], { timeout: GEMINI_TIMEOUT_MS }, (error, stdout, stderr) => (error
-      ? reject(new Error(String(stderr).trim().split('\n').at(-1) || error.message))
-      : resolve(String(stdout).trim())));
+    execFile(python(), [STORE_SCRIPT, ...args], { timeout: GEMINI_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 },
+      (error, stdout, stderr) => (error
+        ? reject(new Error(String(stderr).trim() || error.message))
+        : resolve(String(stdout).trimEnd())));
   });
 }
 
-export const keptVideos = () => runMedia(['list']);
-export const deleteKeptVideo = (video) => runMedia(['delete', videoId(video)]);
+export const storedVideos = () => runStore(['list']);
+export const videoMaterial = (video) => runStore(['show', '--', videoId(video)]);
+export async function readMaterial(video, name) {
+  const text = await runStore(['read', '--', videoId(video), name]);
+  if (text.length > MAX_READ_CHARS) throw new Error(`${name} has ${text.length} characters, more than ${MAX_READ_CHARS} can be read at once`);
+  return text;
+}
+export const deleteVideoMedia = (video, videoOnly) => runStore(['delete', ...(videoOnly ? ['--video-only'] : []), '--', videoId(video)]);
+export const deleteAnswer = (video, name) => runStore(['delete-answer', '--', videoId(video), name]);
 
 const outdated = (script, said) => new Error(`The installed work-with-youtube skill does not accept the arguments `
-  + `this connector sends; update it (commit 3863993 or later) and reinstall it. ${script} said: `
+  + `this connector sends; update it (commit 3da6ab3 or later) and reinstall it. ${script} said: `
   + `${said.trim().split('\n').at(-1) || 'nothing'}`);
 
 // The connector runs whatever version of the skill is installed, so check that
@@ -114,7 +139,7 @@ const outdated = (script, said) => new Error(`The installed work-with-youtube sk
 // other answer means the installed skill and this connector disagree.
 export async function checkGeminiScript() {
   const setting = { video: 'DStYkSO4Cc0', output: '/dev/null', model: 'gemini-check', thinking_level: 'medium',
-    max_output_tokens: 1, note: 'startup check' };
+    max_output_tokens: 1, note: 'startup check', allowOverMediaLimit: true, repeat: true };
   const clip = { start: 1, end: 0 };
   const checks = [
     [{ ...setting, ...clip, prompt: 'startup check' }, 'Require 0 <= start < end'],
@@ -128,9 +153,9 @@ export async function checkGeminiScript() {
     });
     if (!stderr.includes(refusal)) throw outdated(GEMINI_SCRIPT, stderr);
   }
-  // The media script's help names its commands; asking for it changes nothing.
+  // The store script's help names its commands; asking for it changes nothing.
   const help = await new Promise((resolve) => {
-    execFile(python(), [MEDIA_SCRIPT, '--help'], { timeout: 30_000 }, (error, stdout, stderr) => resolve(`${stdout}${stderr}`));
+    execFile(python(), [STORE_SCRIPT, '--help'], { timeout: 30_000 }, (error, stdout, stderr) => resolve(`${stdout}${stderr}`));
   });
-  if (!help.includes('{list,delete}')) throw outdated(MEDIA_SCRIPT, help);
+  if (!help.includes('{list,show,read,delete,delete-answer}')) throw outdated(STORE_SCRIPT, help);
 }

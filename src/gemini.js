@@ -1,22 +1,29 @@
-// Gemini requests run as jobs that always write their result to a file, so a
-// request that outlasts the client's wait still ends up on disk. Next to the
-// file, a marker shows the job's state while it has no result:
-//   OUTPUT.running   queued or started, with the time
-//   OUTPUT.failed    the error, then the request's summary line; a cut-off
-//                    answer is also in OUTPUT.partial
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { askGemini } from './youtube.js';
+// Gemini requests run as jobs, at most MAX_RUNNING at once. The skill's script
+// saves every answer in the store and names its file first ("answer: PATH"),
+// and marks it NAME.running while it works, so a request that outlasts the
+// client's wait still ends up there, and the store's listing shows its state.
+// What the store cannot show, a job still waiting for a slot here or one that
+// failed before reaching Gemini (a download refused, say), this server keeps
+// in memory, newest last, for jobsFor().
+import { askGemini, videoId } from './youtube.js';
 
 export const MAX_RUNNING = 3;
+const KEPT_JOBS = 100;
 let running = 0;
 const queue = [];
+const jobs = [];
 
 const now = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
 
-async function takeSlot() {
-  if (running < MAX_RUNNING) running += 1;
-  else await new Promise((resolve) => queue.push(resolve));
+// A job's state is set before takeSlot first waits, so the caller can tell at
+// once whether it was queued.
+async function takeSlot(job) {
+  if (running < MAX_RUNNING) {
+    running += 1;
+    return;
+  }
+  job.state = 'queued';
+  await new Promise((resolve) => queue.push(resolve));
 }
 
 // A finished job hands its slot straight to the next queued one.
@@ -26,58 +33,56 @@ function releaseSlot() {
   else running -= 1;
 }
 
-// Claims OUTPUT, then returns at once with `done`, which settles when the job
-// ends: with the script's summary of the request (settings, finish reason,
-// tokens), or with an error that includes it. Refuses a second job for the
-// same file while one is running. The service log gets one line when the job
-// ends, since the caller may be gone.
-export async function startJob(request, output, label = output) {
-  const marker = `${output}.running`;
-  await mkdir(dirname(output), { recursive: true });
-  try {
-    await writeFile(marker, `queued ${now()}\n`, { flag: 'wx' });
-  } catch (error) {
-    if (error.code === 'EEXIST') throw new Error('A Gemini request for this file is already running');
-    throw error;
-  }
-  await rm(`${output}.failed`, { force: true });
-  await rm(`${output}.partial`, { force: true });
+// Starts a job and returns it at once, with `answer`, which settles with the
+// stored answer's path as soon as the script names it (null if it ends first),
+// and `done`, which settles when the job ends: with the script's summary of the
+// request (settings, finish reason, tokens, cost), or with an error that
+// includes it. The service log gets one line when the job ends, since the
+// caller may be gone.
+export function startJob(request, label) {
+  const job = { video: videoId(request.video), label, state: 'running', since: now(), path: null };
+  jobs.push(job);
+  if (jobs.length > KEPT_JOBS) jobs.shift();
+  let named;
+  const answer = new Promise((resolve) => { named = resolve; });
   const done = (async () => {
-    await takeSlot();
+    await takeSlot(job);
+    Object.assign(job, { state: 'running', since: now() });
     const started = Date.now();
     const took = () => `${((Date.now() - started) / 1000).toFixed(1)}s`;
     let summary = '';
     const onLog = (line) => {
+      if (line.startsWith('answer: ')) named(job.path = line.slice('answer: '.length));
       if (line.startsWith('request ')) summary = line;
       console.log(`gemini job ${label}: ${line.slice(0, 400)}`);
     };
     try {
-      await writeFile(marker, `started ${now()}\n`);
-      await askGemini({ ...request, output }, onLog);
+      await askGemini(request, onLog);
       console.log(`gemini job ${label} ok in ${took()}`);
+      Object.assign(job, { state: 'ok', since: now() });
       return summary;
     } catch (error) {
       console.log(`gemini job ${label} failed in ${took()}: ${error.message.slice(0, 300)}`);
-      const message = summary ? `${error.message}\n${summary}` : error.message;
-      await writeFile(`${output}.failed`, `${now()} ${message}\n`);
-      throw new Error(message);
+      Object.assign(job, { state: 'failed', since: now(), error: error.message });
+      throw new Error(summary ? `${error.message}\n${summary}` : error.message);
     } finally {
-      await rm(marker, { force: true });
+      named(null);
       releaseSlot();
     }
   })();
-  done.catch(() => {}); // the caller may never wait for it; the .failed file records the error
-  return { done };
+  done.catch(() => {}); // the caller may never wait for it; jobsFor() and the store keep the outcome
+  return { job, answer, done };
 }
 
-// Jobs die with the server, so markers left from before a restart are stale.
-export async function markInterrupted(root) {
-  await mkdir(root, { recursive: true });
-  const entries = await readdir(root, { recursive: true, withFileTypes: true });
-  for (const entry of entries.filter((item) => item.isFile() && item.name.endsWith('.running'))) {
-    const marker = join(entry.parentPath, entry.name);
-    const output = marker.slice(0, -'.running'.length);
-    await writeFile(`${output}.failed`, `${now()} The server restarted while this request was running\n`);
-    await rm(marker);
-  }
+const fileName = (path) => path.split('/').at(-1);
+
+// This server's jobs for one video since it started, one line each.
+export function jobsFor(video) {
+  return jobs.filter((job) => job.video === video).map((job) => {
+    const answer = job.path ? `; answer ${fileName(job.path)}` : '';
+    const error = job.error ? `: ${job.error.split('\n')[0].slice(0, 300)}` : '';
+    return `  ${job.label}  ${job.state} since ${job.since}${answer}${error}`;
+  });
 }
+
+export { fileName };

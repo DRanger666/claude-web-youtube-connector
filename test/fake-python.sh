@@ -1,17 +1,30 @@
 #!/bin/sh
 # Stands in for "python3 SCRIPT ..." in tests, for both of the skill's scripts.
 #
-# media.py: "list" prints one kept video; "delete VIDEO_ID" deletes it, or fails
-# for any other ID, as the script does.
+# store.py: "list" prints one video; "read -- ID NAME" prints an answer from
+# the test store; "show" lists the test store's answers for a video; "delete"
+# and "delete-answer" print the arguments they got, or fail for any video but
+# DStYkSO4Cc0, as the script does for one with nothing kept.
 #
-# gemini_video.py: the prompt says what to do: "SECONDS ok" writes an answer
-# after SECONDS, "SECONDS fail" fails. Like the script, it logs an attempt, then
-# a summary line naming the arguments it was given, then the error if it fails.
+# gemini_video.py: names the answer's file in the test store first, as the
+# script does; then the prompt says what to do: "SECONDS ok" saves an answer
+# after SECONDS, "SECONDS fail" fails, "SECONDS limit" fails with a refusal of
+# several lines. Like the script, it logs an attempt, then a summary line naming
+# the arguments it was given, then the error if it fails.
 case $1 in
-  */media.py)
-    case $2 in
-      list) echo "DStYkSO4Cc0  339 MB  (audio.webm 38 MB, video.mp4 301 MB)"; echo "1 video kept, 339 MB in /kept" ;;
-      delete) if [ "$3" = DStYkSO4Cc0 ]; then echo "Deleted the kept files of $3, 339 MB"; else echo "No kept files for $3" >&2; exit 1; fi ;;
+  */store.py)
+    shift
+    command=$1
+    case $command in
+      list) echo "DStYkSO4Cc0  'A talk'; 1 answer; media 339 MB (audio 38 MB, video 301 MB); last used 2026-11-30 10:00"
+            echo "1 video; kept media 339 MB of the 5 GB limit, in $YOUTUBE_STORE" ;;
+      read) cat "$YOUTUBE_STORE/video_data/yt-$3/gemini/$4" || exit 1 ;;
+      show) echo "$3  'A talk'"; ls "$YOUTUBE_STORE/video_data/yt-$3/gemini" 2>/dev/null ;;
+      delete|delete-answer)
+         case " $* " in
+           *" -- DStYkSO4Cc0 "*) echo "store.py $*" ;;
+           *) echo "No kept media for that video" >&2; exit 1 ;;
+         esac ;;
     esac
     exit 0 ;;
 esac
@@ -19,20 +32,27 @@ shift
 settings=""
 while [ $# -gt 0 ]; do
   case $1 in
+    --video-url) id=${2##*=}; shift ;;
     --output) output=$2; shift ;;
     --prompt) prompt=$2; shift ;;
+    --allow-over-media-limit|--repeat) settings="$settings $1" ;;
     --caller|--model|--thinking-level|--max-output-tokens|--note|--stills|--detail|--start|--end) settings="$settings $1 $2"; shift ;;
   esac
   shift
 done
+folder="$YOUTUBE_STORE/video_data/yt-$id/gemini"
+mkdir -p "$folder"
+answer="$folder/question_$$.md"
+echo "answer: $answer" >&2
 set -- $prompt
 echo "attempt 1: 200 in $1s" >&2
 sleep "$1"
-if [ "$2" = fail ]; then
-  echo "request fake failed;$settings" >&2
-  echo "Fake Gemini failure" >&2
-  exit 1
-fi
-printf 'Answer for: %s\n' "$prompt" > "$output"
+case $2 in
+  fail) echo "request fake failed;$settings" >&2; echo "Fake Gemini failure" >&2; exit 1 ;;
+  limit) echo "request fake failed;$settings" >&2
+         printf 'Not downloaded: over the 5 GB limit.\nKept videos, least recently used first:\n  aaaaaaaaaaa  4 MB\nAsk the user which to delete.\n' >&2
+         exit 1 ;;
+esac
+printf 'Answer for: %s\n' "$prompt" > "$answer"
 echo "request fake ok;$settings" >&2
-echo "$output"
+if [ -n "$output" ]; then mkdir -p "$(dirname "$output")"; cp "$answer" "$output"; echo "$output"; else cat "$answer"; fi
