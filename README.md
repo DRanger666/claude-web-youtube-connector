@@ -71,13 +71,17 @@ replaced only when Claude sets `overwrite`.
 ## What Claude is told, and where
 
 claude.ai passes on only the first 4,095 characters of a server's instructions,
-then "… [truncated]" (measured on 2026-12-03, not documented); tool
-descriptions arrived whole. Everything Claude is told also stays in the chat's
+then "… [truncated]", and only once one of the server's tools has run in the
+chat; until then Claude has only the tool descriptions, which arrive whole
+(all measured on 2026-12-03, not documented). claude.ai keeps a copy of the
+tool list and fetches it again when it connects to run a tool, so a change to
+the descriptions reaches new chats after any tool call, without reconnecting. Everything Claude is told also stays in the chat's
 context, where text that does not apply to the moment can mislead. So guidance
 is placed by when Claude needs it:
 
 - **Before choosing a tool: the server's instructions.** Only rules that span
-  the tools, kept short (a test caps them at 2,000 characters): captions first
+  the tools (those needed from the first call, such as checking for a saved
+  answer before paying, are in the tools' descriptions too), kept short (a test caps them at 2,000 characters): captions first
   and Gemini only for what they lack; every request is paid, so check saved
   answers first and ask for small clips; change a failed request rather than
   repeat it; settings unset at first, changed for a stated reason; `wait:

@@ -25,11 +25,14 @@ const MCP_URL = new URL('/mcp', PUBLIC_URL);
 // claude.ai stops waiting for a tool after 230 seconds; answer before that.
 const WAIT_SECONDS = Number(process.env.GEMINI_WAIT_SECONDS ?? 200);
 
-// What applies across the tools, sent once when claude.ai connects. claude.ai
-// passes on only the first 4,095 characters (measured 2026-12-03), and every
-// line here stays in the chat's context, so this holds only what Claude needs
-// before it picks a tool. How to use a tool goes in its description; what to
-// do after a result goes in that result or its error.
+// What applies across the tools. claude.ai passes on only the first 4,095
+// characters, and only once one of this server's tools has run in the chat;
+// before that, Claude has only the tool descriptions, which arrive whole
+// (measured 2026-12-03). Every line here stays in the chat's context, so this
+// holds only what Claude needs before it picks a tool, and a rule that must
+// hold from the first call is in the tools' descriptions too. How to use a
+// tool goes in its description; what to do after a result goes in that result
+// or its error.
 const INSTRUCTIONS = `YouTube tools that run on the user's own computer.
 
 For each video, use captions first, and Gemini only for what captions cannot
@@ -185,7 +188,8 @@ export function createServer() {
     description: 'Ask Gemini about a clip of a YouTube video, for what captions cannot give. It sees the clip at 360p '
       + 'and hears its sound, about 100 tokens a second; clips up to 5 minutes were tested. It reads only text about '
       + '18 pixels high or more in a 720p frame: for smaller text or other detail, use gemini_stills. Times in its '
-      + 'answers are video time. Give a prompt, or set transcript to true. Paid per request. '
+      + 'answers are video time. Give a prompt, or set transcript to true. Paid per request, so check video_material '
+      + 'first: a saved answer costs nothing. '
       + `${downloadNote} ${savedNote}\n\n${transcriptNote}`,
     inputSchema: {
       video,
@@ -206,7 +210,8 @@ export function createServer() {
   server.registerTool('gemini_stills', {
     description: 'Ask Gemini about still frames of a YouTube video at the times you give, at the video\'s full resolution '
       + '(720p for most), each labelled with its time: for text, code, numbers or anything that needs careful looking. '
-      + 'A still reads text about 6 pixels high in a 720p frame. About 1,300 input tokens a still; paid per request. '
+      + 'A still reads text about 6 pixels high in a 720p frame. About 1,300 input tokens a still; paid per request, '
+      + 'so check video_material first: a saved answer costs nothing. '
       + `${downloadNote} ${savedNote}\n\n`
       + 'Gemini\'s times for things seen in a clip run up to 1 second early: to look at a moment it timed at T, ask for '
       + 'stills at T and T+1. Leave thinking_level unset (low): higher levels cost 3-4 times as much and read no better. '
