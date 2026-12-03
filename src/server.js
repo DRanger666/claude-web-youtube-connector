@@ -39,10 +39,12 @@ For each video, use captions first, and Gemini only for what captions cannot
 give: anything visual (slides, a board, on-screen text, what happens on
 screen), or speech in a video without usable captions.
 
+- When a video first comes up in a chat, call video_info once: it also says
+  what is saved for the video.
 - Every Gemini request is paid from the user's OpenRouter balance, failed ones
-  too. Before one, check video_material for a saved answer, which costs
-  nothing. Ask for the clip or stills you need, not a whole video: start with
-  one short clip, and size the next from its result.
+  too, and a saved answer costs nothing: use one when it covers the need. Ask
+  for the clip or stills you need, not a whole video: start with one short
+  clip, and size the next from its result.
 - If a request fails, change it rather than sending it again, unless its error
   says to try again.
 - Leave Gemini's settings unset at first. Change one only for a reason a
@@ -168,7 +170,10 @@ export function createServer() {
   const server = new McpServer({ name: 'youtube', version: '0.1.0' }, { instructions: INSTRUCTIONS });
 
   server.registerTool('video_info', {
-    description: 'Title, channel, length, and the language of the spoken-language captions of a YouTube video.',
+    description: 'Title, channel, length, and the language of the spoken-language captions of a YouTube video, and '
+      + 'in its last line what is saved for it on this computer: each saved Gemini answer\'s kind and span, and the '
+      + 'kept media. Call it once when a video first comes up in a chat, before anything else on it, so that a saved '
+      + 'answer can spare a paid Gemini request; there is no need to call it again for the same video.',
     inputSchema: { video },
     annotations: { readOnlyHint: true },
   }, ({ video }) => textResult('video_info', () => describeVideo(video)));
@@ -188,8 +193,8 @@ export function createServer() {
     description: 'Ask Gemini about a clip of a YouTube video, for what captions cannot give. It sees the clip at 360p '
       + 'and hears its sound, about 100 tokens a second; clips up to 5 minutes were tested. It reads only text about '
       + '18 pixels high or more in a 720p frame: for smaller text or other detail, use gemini_stills. Times in its '
-      + 'answers are video time. Give a prompt, or set transcript to true. Paid per request, so check video_material '
-      + 'first: a saved answer costs nothing. '
+      + 'answers are video time. Give a prompt, or set transcript to true. Paid per request; a saved answer, which '
+      + 'video_info lists, costs nothing. '
       + `${downloadNote} ${savedNote}\n\n${transcriptNote}`,
     inputSchema: {
       video,
@@ -210,8 +215,8 @@ export function createServer() {
   server.registerTool('gemini_stills', {
     description: 'Ask Gemini about still frames of a YouTube video at the times you give, at the video\'s full resolution '
       + '(720p for most), each labelled with its time: for text, code, numbers or anything that needs careful looking. '
-      + 'A still reads text about 6 pixels high in a 720p frame. About 1,300 input tokens a still; paid per request, '
-      + 'so check video_material first: a saved answer costs nothing. '
+      + 'A still reads text about 6 pixels high in a 720p frame. About 1,300 input tokens a still; paid per request; '
+      + 'a saved answer, which video_info lists, costs nothing. '
       + `${downloadNote} ${savedNote}\n\n`
       + 'Gemini\'s times for things seen in a clip run up to 1 second early: to look at a moment it timed at T, ask for '
       + 'stills at T and T+1. Leave thinking_level unset (low): higher levels cost 3-4 times as much and read no better. '
@@ -246,8 +251,9 @@ export function createServer() {
       + 'has ended, its time, finish reason, tokens and cost; its kept media; and this server\'s requests for it, '
       + 'including queued ones and ones that failed before reaching Gemini. The states are ok; partial, cut off, so '
       + 'do not rely on it; failed, with only its record; and running. A transcript marked OLDER prompt was made with '
-      + 'an earlier transcript prompt: usable, but tell the user. Check it before a Gemini request, since a saved '
-      + 'answer costs nothing, and after one started with wait set to false; read an answer with read_material.',
+      + 'an earlier transcript prompt: usable, but tell the user. Use it when video_info lists saved answers that may '
+      + 'cover the need, to see their details, and after a request started with wait set to false; read an answer '
+      + 'with read_material.',
     inputSchema: { video },
     annotations: { readOnlyHint: true },
   }, ({ video }) => textResult('video_material', async () => {

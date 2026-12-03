@@ -29,8 +29,16 @@ export function eventsInRange(events, start, end) {
   });
 }
 
+// What the store has saved for a video, in one line (store.py brief).
+export const savedFor = (id) => runStore(['brief', '--', id])
+  .catch((error) => `The store could not be read: ${error.message}`);
+
+// The video's details from YouTube, and in the last line what the store has
+// saved for it, so that the call that opens work on a video also shows
+// whether a saved answer could spare a Gemini request.
 export async function describeVideo(video) {
   const id = videoId(video);
+  const saved = savedFor(id);
   const info = await captions.videoInfo(id);
   let language;
   try {
@@ -46,6 +54,7 @@ export async function describeVideo(video) {
     `Length: ${basic.duration} seconds`,
     `Spoken-language captions: ${language}`,
     `URL: ${watchUrl(id)}`,
+    await saved,
   ].join('\n');
 }
 
@@ -127,7 +136,7 @@ export const deleteVideoMedia = (video, videoOnly) => runStore(['delete', ...(vi
 export const deleteAnswer = (video, name) => runStore(['delete-answer', '--', videoId(video), name]);
 
 const outdated = (script, said) => new Error(`The installed work-with-youtube skill does not accept the arguments `
-  + `this connector sends; update it (commit 3da6ab3 or later) and reinstall it. ${script} said: `
+  + `this connector sends; update it (commit 777b873 or later) and reinstall it. ${script} said: `
   + `${said.trim().split('\n').at(-1) || 'nothing'}`);
 
 // The connector runs whatever version of the skill is installed, so check that
@@ -157,5 +166,5 @@ export async function checkGeminiScript() {
   const help = await new Promise((resolve) => {
     execFile(python(), [STORE_SCRIPT, '--help'], { timeout: 30_000 }, (error, stdout, stderr) => resolve(`${stdout}${stderr}`));
   });
-  if (!help.includes('{list,show,read,delete,delete-answer}')) throw outdated(STORE_SCRIPT, help);
+  if (!help.includes('{list,brief,show,read,delete,delete-answer}')) throw outdated(STORE_SCRIPT, help);
 }

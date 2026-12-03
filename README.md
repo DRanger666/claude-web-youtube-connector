@@ -22,7 +22,7 @@ and Claude on the web behave the same way, and a fix to the skill reaches both.
 
 | Tool | What it does |
 |---|---|
-| `video_info` | Title, channel, length, and which spoken-language captions exist |
+| `video_info` | Title, channel, length, which spoken-language captions exist, and in one line what the store has saved for the video (the skill's `store.py brief`); Claude is asked to call it once when a video first comes up in a chat |
 | `captions` | Spoken-language captions as timestamped paragraphs, for the whole video or a time range; never machine-translated |
 | `gemini` | A question, or a transcript, about one clip of a video, sent as 360p video with its sound (or the sound only, for a transcript); the answer is always saved in the store |
 | `gemini_stills` | A question about still frames at the times Claude gives, at the video's full resolution, for text and other detail; saved like `gemini` |
@@ -75,16 +75,18 @@ then "… [truncated]", and only once one of the server's tools has run in the
 chat; until then Claude has only the tool descriptions, which arrive whole
 (all measured on 2026-12-03, not documented). claude.ai keeps a copy of the
 tool list and fetches it again when it connects to run a tool, so a change to
-the descriptions reaches new chats after any tool call, without reconnecting. Everything Claude is told also stays in the chat's
-context, where text that does not apply to the moment can mislead. So guidance
+the descriptions reaches new chats after any tool call, without reconnecting.
+Everything Claude is told also stays in the chat's context, where text that
+does not apply to the moment can mislead. So guidance
 is placed by when Claude needs it:
 
 - **Before choosing a tool: the server's instructions.** Only rules that span
-  the tools (those needed from the first call, such as checking for a saved
-  answer before paying, are in the tools' descriptions too), kept short (a test caps them at 2,000 characters): captions first
-  and Gemini only for what they lack; every request is paid, so check saved
-  answers first and ask for small clips; change a failed request rather than
-  repeat it; settings unset at first, changed for a stated reason; `wait:
+  the tools (those needed from the first call are in the tools' descriptions
+  too), kept short (a test caps them at 2,000 characters): captions first
+  and Gemini only for what they lack; `video_info` once when a video first
+  comes up, since it shows what is saved; every request is paid and a saved
+  answer is not, so use one when it covers the need, and ask for small clips;
+  change a failed request rather than repeat it; settings unset at first, changed for a stated reason; `wait:
   false` for requests in parallel; say what came from Gemini and what remains
   uncertain; delete only with the user; save only what the user wants kept.
 - **While using a tool: its description and its settings' descriptions.** For
@@ -151,7 +153,7 @@ together from what the results report.
 
 ## Requirements
 
-- The `work-with-youtube` skill, commit `3da6ab3` or later, installed by
+- The `work-with-youtube` skill, commit `777b873` or later, installed by
   following its README, with everything listed in the Requirements section of
   its [`SKILL.md`](https://github.com/DRanger666/claude-code-youtube-skill/blob/main/SKILL.md#requirements)
   (Linux, its programs, the OpenRouter key, network), except the YouTube Data
