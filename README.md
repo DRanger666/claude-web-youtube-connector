@@ -134,6 +134,12 @@ the store:
   by the skill's script in the store's `youtube-requests.jsonl`, also with
   the caller `connector`, and YouTube's whole reply to one that was not ok is
   kept in `youtube-replies/`; see the skill's README.
+- The connector uses the same YouTube session as Claude Code, kept by the
+  skill's script in the store's `youtube-session/`, so a restart no longer
+  starts a new one, and a session Claude Code renewed is taken up on the next
+  call. When YouTube's bot check refuses a video, the script asks again for
+  about a minute, with a new session for the last two tries, before
+  `video_info` or `captions` report the error; see the skill's README.
 
 ## Gemini settings
 
@@ -157,7 +163,7 @@ together from what the results report.
 
 ## Requirements
 
-- The `work-with-youtube` skill, commit `8b9bc63` or later, installed by
+- The `work-with-youtube` skill, commit `c773d25` or later, installed by
   following its README, with everything listed in the Requirements section of
   its [`SKILL.md`](https://github.com/DRanger666/claude-code-youtube-skill/blob/main/SKILL.md#requirements)
   (Linux, its programs, the OpenRouter key, network), except the YouTube Data
