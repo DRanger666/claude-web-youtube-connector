@@ -25,130 +25,35 @@ const MCP_URL = new URL('/mcp', PUBLIC_URL);
 // claude.ai stops waiting for a tool after 230 seconds; answer before that.
 const WAIT_SECONDS = Number(process.env.GEMINI_WAIT_SECONDS ?? 200);
 
-const INSTRUCTIONS = `YouTube tools running on the user's own computer.
+// What applies across the tools, sent once when claude.ai connects. claude.ai
+// passes on only the first 4,095 characters (measured 2026-12-03), and every
+// line here stays in the chat's context, so this holds only what Claude needs
+// before it picks a tool. How to use a tool goes in its description; what to
+// do after a result goes in that result or its error.
+const INSTRUCTIONS = `YouTube tools that run on the user's own computer.
 
-For each video, use captions first and Gemini only for what captions cannot give:
-anything visual (slides, a board, on-screen text, what happens on screen) or a
-video with no usable captions.
+For each video, use captions first, and Gemini only for what captions cannot
+give: anything visual (slides, a board, on-screen text, what happens on
+screen), or speech in a video without usable captions.
 
-- Captions are in the language spoken in the video. If the user wants another
-  language, translate them yourself rather than asking for a translation.
 - Every Gemini request is paid from the user's OpenRouter balance, failed ones
-  too. Ask for the clip or the stills you need, not a whole video: start with
-  one short clip, and size the next from what its result reports. If a request
-  fails, change it rather than repeating it. "OpenRouter balance too low" means
-  the user must top up their balance.
-- gemini sends Gemini a clip as 360p video with its sound (about 100 tokens a
-  second; clips up to 5 minutes were tested). Times in its answers are in video
-  time. With transcript set it sends only the sound and returns a structured
-  transcript; only 60 and 120 second clips have been tested this way, so start
-  there. A transcript marks doubt inside the text: {word?} a word whose sound
-  was poor, [unclear] sound that suggests no word, [crosstalk] voices that
-  cannot be followed. Keep the markers when you quote it. Unmarked words can
-  still be wrong on hard audio: Gemini writes some guesses that fit the context
-  without a marker.
-- Thinking for a transcript: leave thinking_level unset for a clip's first
-  transcript (medium), and never use low, which sometimes did not think at all
-  and then marked no doubt. You asked Gemini because captions are missing or
-  poor, so nothing is there to check the answer against, and the user may not
-  be checking either: judge it yourself, from thinking tokens near 0 in the
-  summary line; a language or script that does not fit the title, description
-  or channel; many {word?} or [unclear] marks, or a thought summary unsure who
-  is speaking, which language it is, or what is said; sentences that do not
-  follow, repeated segments, or times out of order; or words that cannot be
-  what was said at that point, judged from your understanding of the language
-  and the subject: a word that does not exist, one that breaks the sentence, a
-  term from the wrong field, a near miss of a name the discussion is about.
-  This is about what the words can be, not whether what is said is true:
-  speakers are often wrong, mislead on purpose, or argue from claims they know
-  to be false, and the transcript must keep what they said. Names, places,
-  organisations and specialist terms are often outside standard vocabulary, so
-  look up the ones the topic involves with a web search; that shows a misheard
-  name, and also an odd word that is right. Report a suspected mishearing, with
-  the likely word as your inference; never change the transcript for it. This
-  cannot catch Gemini's fluent guesses, which fit by nature.
-  When you see such signs, tell the user which, and ask whether to send that
-  clip again at high, with a rough cost (at least the first request's). Say
-  that high has not been tested on transcripts: it may hear better, or guess
-  more from the context and mark less doubt. Do not resend until the user
-  agrees; then put the reason in note and compare the answers: where they
-  differ, give both readings as doubtful; where they agree, that is not proof.
-  The title, description or what the user said may be a reason to ask about
-  high before the first request, only as a hint, since you cannot hear the
-  audio. At any level, tell the user what remains uncertain (marked words,
-  differences between answers, and that a Gemini transcript is unverified); if
-  one spot matters, you can offer it for the user to check and carry on either
-  way.
-- gemini_stills is for anything that needs careful looking, such as text: a
-  clip shows only text about 18 pixels high or more in a 720p frame, a still
-  reads 6. Gemini's times for things seen run up to 1 second early, so to look
-  at a moment it timed at T, ask for stills at T and T+1. It writes ? for a
-  character it cannot read, but at small sizes it swaps look-alikes (5/S, 9/5,
-  8/B) without one: for a code or number that matters, ask two or three times
-  and compare, and say that agreement is not proof.
-- The first Gemini request on a video downloads the whole video to the user's
-  computer once, into the store, which takes minutes on a long one (about 2.5
-  for 78 minutes); later requests on it start at once. When video_info shows a
-  long video, start its first request with wait set to false. A transcript
-  needs only the audio.
-- Before a download, its size is checked against the store's limits: 5 GB of
-  kept media in all, and 5 GB of disk left free. Over the first, the request
-  stops before downloading and lists the kept videos, least recently used
-  first, with their sizes. Show the user that list and ask what to do; never
-  choose for them. They can delete media with delete_video_media (video_only
-  keeps the audio, enough for transcripts; answers always stay), or, only if
-  they agree, you can send the request again with allow_over_media_limit. The
-  free-space limit is never passed. When the user is done with a video, offer
-  to delete its media.
-- Each gemini result ends with a line giving the settings used, the finish
-  reason, the tokens spent on input, on thinking and on the answer, and the
-  cost. Use it, with the user, to choose settings for the next request: if an
-  answer stopped at MAX_TOKENS with much of its output spent thinking, a lower
-  thinking_level may fit; if the answer itself was long, use a smaller clip or
-  fewer stills; if Gemini misread the video, a higher level may help (for
-  stills, higher levels cost 3-4 times as much and read no better; for
-  transcripts, see Thinking for a transcript above). Leave the
-  settings unset for a first request: thinking is medium for clips and
-  transcripts, low for stills. Change one for a reason, tell the user what you
-  changed and why, and put the reason in note, which is kept with the request's
-  record. Leave max_output_tokens unset unless the user wants to cap cost, and
-  change model only with the user.
-- Every Gemini answer, of any kind, is saved in the store on the user's
-  computer, with its record. A call waits up to ${WAIT_SECONDS} seconds; if
-  Gemini is slower, it returns the answer's name and the request keeps
-  running. Tool calls from claude.ai run one at a time, so to run several
-  requests at once, call them with wait set to false, then collect the
-  results. The server runs ${MAX_RUNNING} Gemini requests at once and queues
-  the rest.
-- video_material shows a video's saved answers, each with its span, settings,
-  date, state and, once its request has ended, the same finish reason, tokens
-  and cost as the summary line (so a request started with wait set to false
-  can be judged there too). The states are ok, partial (cut off; do not rely
-  on it), failed (only its record) or running. It also shows this server's
-  requests for the video, queued ones and ones that failed before reaching
-  Gemini included. read_material
-  reads an answer, or its record (NAME.record.json). Check back later,
-  scheduling a check-in if you can, and read the finished answers. Do not
-  start a request again while it is still running: a request can take several
-  minutes, longer when Gemini is overloaded and the server retries. An
-  identical request (same video, span or stills, prompt and settings) waits
-  for the running one and returns its answer; repeat sends it anyway, for a
-  second, independent answer.
-- A failure that says "Gemini overloaded" is worth retrying a few minutes
-  later. Other errors repeat, so change the request instead.
-- A transcript marked OLDER prompt was made with an earlier transcript prompt:
-  usable, but tell the user. Delete an answer with delete_answer only when the
-  user asks.
-- Cite captions with their timestamped links. Say which observations came from
-  Gemini, and say when only part of a video was processed.
-
-Saved answers: before a Gemini request, check video_material (or
-stored_videos for every video) for an answer saved earlier, because a saved
-answer costs nothing.
-
-Files: the user's computer also has a folder for the user's own files,
-${FILES_DIR}. Save there, with save_as or save_file, what the user wants to
-keep; keep scratch work in this chat.`;
+  too. Before one, check video_material for a saved answer, which costs
+  nothing. Ask for the clip or stills you need, not a whole video: start with
+  one short clip, and size the next from its result.
+- If a request fails, change it rather than sending it again, unless its error
+  says to try again.
+- Leave Gemini's settings unset at first. Change one only for a reason a
+  result gave you, tell the user what you changed and why, and put the reason
+  in note. Change the model only with the user.
+- Tool calls run one at a time. To run several Gemini requests at once, set
+  wait to false on each, then collect the answers through video_material.
+- Gemini can be wrong without marking doubt. Say which observations came from
+  Gemini, keep the doubt it marked, and tell the user what remains uncertain.
+  Cite captions with their timestamped links, and say when only part of a
+  video was processed.
+- Delete kept media or saved answers only when the user asks or agrees.
+- Save only what the user wants to keep, to the user's files folder:
+  ${FILES_DIR}`;
 
 const video = z.string().describe('YouTube URL or 11-character video ID');
 const saveAs = z.string().optional().describe(`Save the result to this path inside ${FILES_DIR}, for example Hegel/sec_75-76.md; folders are created as needed`);
@@ -163,9 +68,16 @@ const short = (text) => (text.length > 300 ? `${text.slice(0, 300)}...` : text);
 const geminiSettings = {
   save_as: saveAs,
   overwrite,
-  wait: z.boolean().optional().describe(`Wait up to ${WAIT_SECONDS} seconds for the answer (the default). Set to false to start the request and return at once`),
+  wait: z.boolean().optional().describe(`Wait up to ${WAIT_SECONDS} seconds for the answer (the default); a slower request `
+    + 'keeps running, and the call returns its name. Set to false to start the request and return at once: for several '
+    + 'requests at once, or for the first request on a video that video_info shows is long. Then check video_material '
+    + 'for the answer, later if it is still running; do not send it again meanwhile, since a request can take several '
+    + 'minutes, more when Gemini is overloaded and the server retries'),
   thinking_level: z.enum(['low', 'medium', 'high', 'xhigh']).optional()
-    .describe('How much Gemini reasons before answering; thinking counts against the output limit and is billed as output. Unset uses the default; not every model accepts every level'),
+    .describe('How much Gemini reasons before answering; thinking counts against the output limit and is billed as output. '
+      + 'Unset is medium for clips and transcripts, low for stills. If an answer stopped at MAX_TOKENS with most of its '
+      + 'output spent thinking, a lower level may fit; if Gemini misread a clip, a higher one may help. Not every model '
+      + 'accepts every level'),
   max_output_tokens: z.number().int().positive().optional()
     .describe('Cap on thinking plus answer tokens. Unset means the model maximum; set it only to cap what one request can cost'),
   model: z.string().optional().describe('OpenRouter model ID. Unset uses the default; change it only with the user'),
@@ -200,7 +112,37 @@ async function runGemini(request, label, saveAs, overwrite, wait) {
   return `${text}\nSaved in the store as ${fileName(job.path)}${copy}\n${summary}`;
 }
 
-const downloadNote = 'The first request on a video downloads it to this computer first, which takes minutes on a long video.';
+// Said in both Gemini tools' descriptions.
+const downloadNote = 'The first Gemini request on a video downloads the whole video to this computer once, which takes '
+  + 'minutes on a long one (about 2.5 for 78 minutes); later requests on it start at once.';
+const savedNote = 'Every answer is saved in the store, where video_material lists it, and returned if it arrives in time; '
+  + 'save_as also copies it to the user\'s files.';
+
+// How to ask for a transcript and how to judge one. Gemini is asked because
+// captions are missing or poor, so Claude is the only check on its words.
+const transcriptNote = `Transcripts: set transcript to true for a structured transcript of the clip's speech in its
+original language; only the sound is sent, and only 60 and 120 second clips were tested this way, so start there.
+Leave thinking_level unset (medium) for a clip's first transcript, and never use low, which sometimes did not
+think at all and then marked no doubt. A transcript marks doubt in the text: {word?} a word whose sound was poor,
+[unclear] sound that suggests no word, [crosstalk] voices that cannot be followed. Keep the markers when you quote
+it. Unmarked words can still be wrong: Gemini writes some guesses that fit the context without a marker.
+
+Nothing checks a Gemini transcript but you. Look for: thinking tokens near 0; a language or script that does not fit
+the title, description or channel; many marks, or a thought summary (in the answer's record) unsure who is
+speaking, which language it is, or what is said; sentences that do not follow, repeated segments, or times out of
+order; words that cannot be what was said there: one that does not exist, breaks the sentence, comes from the
+wrong field, or nearly matches a name the discussion is about. Judge what the words can be, not whether what is
+said is true: speakers are often wrong or mislead, and the transcript must keep what they said. Names, places and
+specialist terms are often outside standard vocabulary, so look up the ones the topic involves with a web search;
+that shows a misheard name, and also an odd word that is right. Report a suspected mishearing with the likely word
+as your inference; never change the transcript.
+
+When you see such signs, tell the user which, and ask whether to send the clip again at thinking_level high, with
+a rough cost (at least the first request's). High is untested on transcripts: it may hear better, or guess more
+from the context and mark less doubt. Resend only if the user agrees, with the reason in note, and compare: where
+the answers differ, give both readings as doubtful; where they agree, that is not proof. The title, description or
+the user's words may be reason to ask about high before the first request. Always tell the user what remains
+uncertain and that a Gemini transcript is unverified; if one spot matters, offer it for them to check.`;
 
 // Runs a tool, turns its text or error into a result Claude can read, and logs
 // how it ended, so failures and slow calls show in the service log.
@@ -230,7 +172,8 @@ export function createServer() {
 
   server.registerTool('captions', {
     description: 'Captions in the language spoken in the video, as timestamped paragraphs with links. '
-      + 'Never machine-translated. Give start and end to read part of a long video. '
+      + 'Never machine-translated: if the user wants another language, translate them yourself. '
+      + 'Give start and end to read part of a long video. '
       + 'With save_as the captions go only to the file, and read_file shows them.',
     inputSchema: { video, start: seconds('Start').optional(), end: seconds('End').optional(), save_as: saveAs, overwrite },
   }, ({ video, start, end, save_as, overwrite }) => textResult('captions', async () => {
@@ -239,16 +182,17 @@ export function createServer() {
   }));
 
   server.registerTool('gemini', {
-    description: 'Ask Gemini about a clip of a YouTube video, for what captions cannot give; it sees the clip at 360p and hears it. '
-      + 'Either give a prompt, or set transcript to true for a structured transcript of the clip in its original language. '
-      + 'For text or other detail, use gemini_stills instead. Paid per request. ' + downloadNote + ' '
-      + 'The answer is always saved to a file, save_as or a name the server picks, and returned if it arrives in time.',
+    description: 'Ask Gemini about a clip of a YouTube video, for what captions cannot give. It sees the clip at 360p '
+      + 'and hears its sound, about 100 tokens a second; clips up to 5 minutes were tested. It reads only text about '
+      + '18 pixels high or more in a 720p frame: for smaller text or other detail, use gemini_stills. Times in its '
+      + 'answers are video time. Give a prompt, or set transcript to true. Paid per request. '
+      + `${downloadNote} ${savedNote}\n\n${transcriptNote}`,
     inputSchema: {
       video,
       start: seconds('Clip start'),
       end: seconds('Clip end'),
       prompt: z.string().optional().describe('What to ask about the clip, for example what happens when the speaker points at the board'),
-      transcript: z.boolean().optional().describe('Return a transcript of the clip instead of answering a prompt'),
+      transcript: z.boolean().optional().describe('Return a transcript of the clip instead of answering a prompt; see Transcripts above'),
       ...geminiSettings,
     },
     annotations: { openWorldHint: true },
@@ -262,8 +206,13 @@ export function createServer() {
   server.registerTool('gemini_stills', {
     description: 'Ask Gemini about still frames of a YouTube video at the times you give, at the video\'s full resolution '
       + '(720p for most), each labelled with its time: for text, code, numbers or anything that needs careful looking. '
-      + 'About 1,300 input tokens a still; paid per request. ' + downloadNote + ' '
-      + 'The answer is always saved to a file, save_as or a name the server picks, and returned if it arrives in time.',
+      + 'A still reads text about 6 pixels high in a 720p frame. About 1,300 input tokens a still; paid per request. '
+      + `${downloadNote} ${savedNote}\n\n`
+      + 'Gemini\'s times for things seen in a clip run up to 1 second early: to look at a moment it timed at T, ask for '
+      + 'stills at T and T+1. Leave thinking_level unset (low): higher levels cost 3-4 times as much and read no better. '
+      + 'Gemini writes ? for a character it cannot read, but at small sizes it swaps look-alikes (5/S, 9/5, 8/B) '
+      + 'without one: for a code or number that matters, ask two or three times and compare, and say that agreement '
+      + 'is not proof.',
     inputSchema: {
       video,
       times: z.array(z.number().min(0)).min(1)
@@ -288,10 +237,12 @@ export function createServer() {
   }, () => textResult('stored_videos', () => storedVideos()));
 
   server.registerTool('video_material', {
-    description: 'One video\'s saved Gemini answers, each with its span, settings, date and state (ok, partial, '
-      + 'failed or running) and, once its request has ended, its time, finish reason, tokens and cost; its kept '
-      + 'media; and this server\'s requests for it. Check it before a Gemini request: a saved answer costs nothing. '
-      + 'After a request started with wait set to false, check it here, then read the answer with read_material.',
+    description: 'One video\'s saved Gemini answers, each with its span, settings, date and state and, once its request '
+      + 'has ended, its time, finish reason, tokens and cost; its kept media; and this server\'s requests for it, '
+      + 'including queued ones and ones that failed before reaching Gemini. The states are ok; partial, cut off, so '
+      + 'do not rely on it; failed, with only its record; and running. A transcript marked OLDER prompt was made with '
+      + 'an earlier transcript prompt: usable, but tell the user. Check it before a Gemini request, since a saved '
+      + 'answer costs nothing, and after one started with wait set to false; read an answer with read_material.',
     inputSchema: { video },
     annotations: { readOnlyHint: true },
   }, ({ video }) => textResult('video_material', async () => {
@@ -301,13 +252,15 @@ export function createServer() {
   }));
 
   server.registerTool('read_material', {
-    description: 'Read one saved Gemini answer of a video, or its record, by the name video_material shows.',
+    description: 'Read one saved Gemini answer of a video by the name video_material shows, or its record, which '
+      + 'holds the request\'s settings and Gemini\'s summary of its thinking.',
     inputSchema: { video, name: answerName },
     annotations: { readOnlyHint: true },
   }, ({ video, name }) => textResult('read_material', () => readMaterial(video, name)));
 
   server.registerTool('delete_video_media', {
-    description: 'Delete a video\'s kept media, when the user is done with it or chooses it to make room. Its saved answers '
+    description: 'Delete a video\'s kept media, only when the user agrees: offer it when they are done with the video, '
+      + 'and when a download is refused over the media limit, let them choose which to delete. Its saved answers '
       + 'are kept; a later Gemini request on the video downloads it again. With video_only, only the video stream is '
       + 'deleted and the audio kept, which is enough for transcripts. Refused while a request on the video runs.',
     inputSchema: { video, video_only: z.boolean().optional().describe('Delete only the video stream, keeping the audio') },

@@ -50,12 +50,13 @@ The skill downloads each video once, whole (720p without sound, plus the audio
 track), the first time a request needs it. Only one download runs at a time,
 for Claude Code and the connector together. The download runs inside the
 request's job, so a first request on a long video can take minutes (about 2.5
-for 78 minutes); the usage rules tell Claude to start it with `wait: false`.
+for 78 minutes); the `wait` setting's description tells Claude to start it with
+`wait: false`.
 Before a download, its size is checked against the store's limits (5 GB of kept
 media, 5 GB of disk left free, in its `settings.json`). Over the media limit,
 the request is refused with the kept videos listed least recently used first,
-and the usage rules tell Claude to ask the user what to delete, or whether to
-send the request again with `allow_over_media_limit`. The free-space limit is
+and the refusal itself tells Claude to ask the user what to delete, or whether
+to send the request again with `allow_over_media_limit`. The free-space limit is
 never passed.
 
 ## The saved-files folder
@@ -67,10 +68,29 @@ there; for the Gemini tools it is a copy, since the store keeps every answer.
 relative to it, paths that leave it are refused, and an existing file is
 replaced only when Claude sets `overwrite`.
 
-The server also sends Claude short usage rules, which claude.ai passes on:
-captions first, Gemini only for what they lack, since every request is paid;
-small clips, stills for text; and a look at the store before paying for a
-question answered earlier.
+## What Claude is told, and where
+
+claude.ai passes on only the first 4,095 characters of a server's instructions,
+then "… [truncated]" (measured on 2026-12-03, not documented); tool
+descriptions arrived whole. Everything Claude is told also stays in the chat's
+context, where text that does not apply to the moment can mislead. So guidance
+is placed by when Claude needs it:
+
+- **Before choosing a tool: the server's instructions.** Only rules that span
+  the tools, kept short (a test caps them at 2,000 characters): captions first
+  and Gemini only for what they lack; every request is paid, so check saved
+  answers first and ask for small clips; change a failed request rather than
+  repeat it; settings unset at first, changed for a stated reason; `wait:
+  false` for requests in parallel; say what came from Gemini and what remains
+  uncertain; delete only with the user; save only what the user wants kept.
+- **While using a tool: its description and its settings' descriptions.** For
+  example how `gemini` sees and hears a clip, how to ask for a transcript and
+  judge one, how `gemini_stills` reads small text, and what the states in
+  `video_material` mean.
+- **After a result: the result or the error itself.** The refusal over the
+  media limit, "try again in a few minutes" for an overloaded Gemini, the
+  advice on a cut-off answer, and "top up the balance" come from the skill's
+  scripts with what to do next.
 
 ## Long Gemini requests
 
@@ -120,8 +140,8 @@ passes to Gemini and records with the request:
 | `allow_over_media_limit` | the kept-media limit applies; set only after the user agrees |
 | `repeat` | an identical running request is waited for and its answer returned |
 
-The defaults live in the script only. The usage rules ask Claude to leave the
-settings unset at first, to change one for a reason it tells you and writes in
+The defaults live in the script only. The server's instructions ask Claude to
+leave the settings unset at first, to change one for a reason it tells you and writes in
 `note`, and to change the model only with you, so that settings are worked out
 together from what the results report.
 

@@ -36,7 +36,24 @@ test('lists exactly the YouTube tools and sends the usage rules', async () => {
   assert.deepEqual(tools.map((tool) => tool.name).sort(),
     ['captions', 'delete_answer', 'delete_video_media', 'gemini', 'gemini_stills', 'list_files', 'read_file',
       'read_material', 'save_file', 'stored_videos', 'video_info', 'video_material']);
-  assert.match(client.getInstructions(), /captions first and Gemini only/);
+  assert.match(client.getInstructions(), /captions first, and Gemini only/);
+  await client.close();
+});
+
+// claude.ai passes on only the first 4,095 characters of the instructions
+// (measured 2026-12-03). The cap is well under that, so that whatever is added
+// there is weighed against what is already there.
+test('the usage rules are short, and each tool carries its own guidance', async () => {
+  const client = await connect();
+  const instructions = client.getInstructions();
+  assert.ok(instructions.length <= 2000, `the instructions are ${instructions.length} characters`);
+  const { tools } = await client.listTools();
+  const describe = (name) => tools.find((tool) => tool.name === name).description;
+  assert.match(describe('gemini'), /\{word\?\}.*\[unclear\].*\[crosstalk\]/s);
+  assert.match(describe('gemini'), /never use low/);
+  assert.match(describe('gemini_stills'), /T and T\+1/);
+  assert.match(describe('video_material'), /OLDER prompt/);
+  assert.match(describe('captions'), /translate them yourself/);
   await client.close();
 });
 
