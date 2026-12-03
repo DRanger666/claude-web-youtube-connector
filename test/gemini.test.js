@@ -54,7 +54,7 @@ test('a quick answer is returned, saved in the store and named', async () => {
 test('a slow answer returns its name in time, lands in the store later, and is copied to save_as', async () => {
   const text = await gemini('2 ok', { save_as: 'Hegel/slow.md' });
   assert.match(text, new RegExp(String.raw`^Still running after 1 seconds; the answer will be saved in the store as `
-    + String.raw`${NAME}; video_material for DStYkSO4Cc0 shows its state, and read_material reads it$`));
+    + String.raw`${NAME}; video_material for DStYkSO4Cc0 shows its state and, once it has ended, its finish reason, tokens and cost; read_material then reads it$`));
   await sleep(1500);
   assert.equal(await readFile(saved('Hegel/slow.md'), 'utf8'), 'Answer for: 2 ok\n');
   assert.match(await gemini('0 ok', { save_as: 'Hegel/slow.md' }), /^Hegel\/slow\.md already exists; set overwrite/);
@@ -107,7 +107,7 @@ test('without waiting, several requests start at once, three run at a time, and 
   for (const text of started.slice(0, 3)) {
     assert.match(text, new RegExp(String.raw`^Started; the answer will be saved in the store as ${NAME}; video_material for ${video}`));
   }
-  assert.equal(started[3], `Queued behind 3 running requests; video_material for ${video} shows its state, and read_material reads it once it starts`);
+  assert.equal(started[3], `Queued behind 3 running requests; video_material for ${video} shows its state and, once it has ended, its finish reason, tokens and cost; read_material then reads it`);
   assert.match(await call('video_material', { video }), / bbbbbbbbbbb question 180-240s  queued since /);
   await sleep(2500);
   const listing = await call('video_material', { video });

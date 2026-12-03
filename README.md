@@ -27,7 +27,7 @@ and Claude on the web behave the same way, and a fix to the skill reaches both.
 | `gemini` | A question, or a transcript, about one clip of a video, sent as 360p video with its sound (or the sound only, for a transcript); the answer is always saved in the store |
 | `gemini_stills` | A question about still frames at the times Claude gives, at the video's full resolution, for text and other detail; saved like `gemini` |
 | `stored_videos` | The videos in the store: title, saved answers, kept media and their size, last use |
-| `video_material` | One video's saved answers (span, settings, date, cost, state) and kept media, and this server's requests for it |
+| `video_material` | One video's saved answers (span, settings, date, state, and how each finished request ended) and kept media, and this server's requests for it |
 | `read_material` | One saved answer, or its record |
 | `delete_video_media` | Delete a video's kept media, or only its video stream; its answers stay |
 | `delete_answer` | Delete one saved answer and its record, when the user asks |
@@ -85,7 +85,9 @@ the store:
 - With `wait: false` the call returns at once, so Claude can start several clips
   and collect them later. Three requests run at a time; the rest queue.
 - `video_material` shows each answer's state: running, ok, `partial` (cut off
-  at Gemini's output limit) or failed (only its record). It also lists this
+  at Gemini's output limit) or failed (only its record), and for each request
+  that reached Gemini the summary line's finish reason, tokens and cost, which
+  a `wait: false` call never returns itself. It also lists this
   server's requests for the video since it started, which covers what the store
   cannot show: requests still queued here, and ones that failed before reaching
   Gemini, such as a download refused over the media limit.

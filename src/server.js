@@ -121,9 +121,12 @@ video with no usable captions.
   results. The server runs ${MAX_RUNNING} Gemini requests at once and queues
   the rest.
 - video_material shows a video's saved answers, each with its span, settings,
-  date, cost and state: ok, partial (cut off; do not rely on it), failed (only
-  its record) or running; and this server's requests for the video, queued
-  ones and ones that failed before reaching Gemini included. read_material
+  date, state and, once its request has ended, the same finish reason, tokens
+  and cost as the summary line (so a request started with wait set to false
+  can be judged there too). The states are ok, partial (cut off; do not rely
+  on it), failed (only its record) or running. It also shows this server's
+  requests for the video, queued ones and ones that failed before reaching
+  Gemini included. read_material
   reads an answer, or its record (NAME.record.json). Check back later,
   scheduling a check-in if you can, and read the finished answers. Do not
   start a request again while it is still running: a request can take several
@@ -180,11 +183,11 @@ async function runGemini(request, label, saveAs, overwrite, wait) {
   const { allow_over_media_limit: allowOverMediaLimit, repeat, ...rest } = request;
   const { job, answer, done } = startJob({ ...rest, allowOverMediaLimit, repeat, output }, label);
   const id = videoId(request.video);
-  const where = `video_material for ${id} shows its state, and read_material reads it`;
+  const where = `video_material for ${id} shows its state and, once it has ended, its finish reason, tokens and cost; read_material then reads it`;
   const named = (path) => `the answer will be saved in the store as ${fileName(path)}`;
   const copy = output ? ` and copied to ${saveAs} in ${FILES_DIR}` : '';
   if (wait === false) {
-    if (job.state === 'queued') return `Queued behind ${MAX_RUNNING} running requests; ${where} once it starts`;
+    if (job.state === 'queued') return `Queued behind ${MAX_RUNNING} running requests; ${where}`;
     const path = await Promise.race([answer, done.then(() => null, () => null)]);
     if (path === null) await done; // it ended without naming one: report how
     return `Started; ${named(path)}; ${where}`;
