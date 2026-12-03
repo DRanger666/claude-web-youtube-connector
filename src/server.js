@@ -288,8 +288,10 @@ export function createServer() {
   }, () => textResult('stored_videos', () => storedVideos()));
 
   server.registerTool('video_material', {
-    description: 'One video\'s saved Gemini answers, each with its span, settings, date, cost and state, its kept media, '
-      + 'and this server\'s requests for it. Check it before a Gemini request: a saved answer costs nothing.',
+    description: 'One video\'s saved Gemini answers, each with its span, settings, date and state (ok, partial, '
+      + 'failed or running) and, once its request has ended, its time, finish reason, tokens and cost; its kept '
+      + 'media; and this server\'s requests for it. Check it before a Gemini request: a saved answer costs nothing. '
+      + 'After a request started with wait set to false, check it here, then read the answer with read_material.',
     inputSchema: { video },
     annotations: { readOnlyHint: true },
   }, ({ video }) => textResult('video_material', async () => {
