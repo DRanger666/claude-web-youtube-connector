@@ -125,14 +125,13 @@ together from what the results report.
 
 ## Requirements
 
-- Linux, since the skill's store needs a case-sensitive file system, with
-  systemd for running it as a service.
-- Node 24 and Python 3.
 - The `work-with-youtube` skill, commit `3da6ab3` or later, installed by
-  following its README, including its setup script, yt-dlp and ffmpeg, and the
-  OpenRouter key in `~/.claude/secrets/openrouter.env`. The connector uses the
-  skill's scripts, its key, and the YouTube library its setup installs. It does not
-  need the skill's YouTube Data API key.
+  following its README, with everything listed in the Requirements section of
+  its [`SKILL.md`](https://github.com/DRanger666/claude-code-youtube-skill/blob/main/SKILL.md#requirements)
+  (Linux, its programs, the OpenRouter key, network), except the YouTube Data
+  API key, which the connector does not use. The connector runs the skill's
+  scripts and the YouTube library its setup installs.
+- systemd, to run the connector as a service, and Node 24.
 - [Tailscale](https://tailscale.com), with HTTPS certificates and Funnel
   allowed for your tailnet in the admin console.
 - A claude.ai plan that allows custom connectors.
