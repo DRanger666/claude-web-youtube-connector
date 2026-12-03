@@ -59,7 +59,7 @@ test('a skill whose youtube_video.mjs lacks what the connector calls is reported
     const result = spawnSync(process.execPath, ['--input-type=module', '-e', 'await import(process.argv[1])',
       join(import.meta.dirname, '../src/youtube.js')], { env: { ...process.env, SKILL_DIR: skill }, encoding: 'utf8' });
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /youtube_video\.mjs lacks videoDetails, captions; update it \(commit \w+ or later\) and reinstall it/);
+    assert.match(result.stderr, /youtube_video\.mjs lacks videoDetails, captions, requestsFile; update it \(commit \w+ or later\) and reinstall it/);
   } finally {
     rmSync(skill, { recursive: true });
   }

@@ -9,22 +9,26 @@ import { join, resolve } from 'node:path';
 // Python scripts are found from the working folder.
 export const SKILL_DIR = resolve(process.env.SKILL_DIR ?? join(homedir(), '.claude/skills/work-with-youtube'));
 // The oldest skill commit this connector works with.
-const SKILL_COMMIT = 'b5fecd7';
+const SKILL_COMMIT = '8b9bc63';
 const update = `update it (commit ${SKILL_COMMIT} or later) and reinstall it`;
 const VIDEO_SCRIPT = join(SKILL_DIR, 'scripts/youtube_video.mjs');
 // Everything about YouTube comes from the skill's youtube_video.mjs: reading
 // a video ID from a link, the video's details, and its captions. The
-// connector adds only what its tools need on top.
+// connector adds only what its tools need on top. The script records each
+// request to YouTube in the store, with this connector as the caller;
+// requestsFile shows that the installed script does.
 const youtube = await import(VIDEO_SCRIPT).catch((error) => {
   throw new Error(`The installed work-with-youtube skill has no usable ${VIDEO_SCRIPT}; ${update}. ${error.message}`);
 });
-const missing = ['requireVideoId', 'videoDetails', 'captions'].filter((name) => typeof youtube[name] !== 'function');
+const missing = ['requireVideoId', 'videoDetails', 'captions', 'requestsFile'].filter((name) => typeof youtube[name] !== 'function');
 if (missing.length > 0) {
   throw new Error(`The installed work-with-youtube skill's ${VIDEO_SCRIPT} lacks ${missing.join(', ')}; ${update}`);
 }
 const GEMINI_SCRIPT = join(SKILL_DIR, 'scripts/gemini_video.py');
 const STORE_SCRIPT = join(SKILL_DIR, 'scripts/store.py');
 const GEMINI_TIMEOUT_MS = 15 * 60 * 1000;
+
+const CALLER = { caller: 'connector' };
 
 export const videoId = (video) => youtube.requireVideoId(video);
 
@@ -40,7 +44,7 @@ export async function describeVideo(video) {
   const saved = savedFor(id);
   let details;
   try {
-    details = await youtube.videoDetails(id);
+    details = await youtube.videoDetails(id, CALLER);
   } catch (error) {
     // What is saved is still worth knowing when YouTube does not answer.
     throw new Error(`${error.message}\n${await saved}`);
@@ -48,7 +52,7 @@ export async function describeVideo(video) {
   return `${details}\n${await saved}`;
 }
 
-export const transcript = (video, start, end) => youtube.captions(video, start, end);
+export const transcript = (video, start, end) => youtube.captions(video, start, end, CALLER);
 
 // Settings the caller may choose; the script holds their defaults and records
 // what was sent. detail is for stills only.

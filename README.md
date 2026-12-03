@@ -130,6 +130,10 @@ the store:
   thinking, is kept by the skill's script beside the answer and in the store's
   `gemini-requests.jsonl`, with the caller given as `connector`; see the
   skill's README.
+- Every request to YouTube that `video_info` and `captions` make is recorded
+  by the skill's script in the store's `youtube-requests.jsonl`, also with
+  the caller `connector`, and YouTube's whole reply to one that was not ok is
+  kept in `youtube-replies/`; see the skill's README.
 
 ## Gemini settings
 
@@ -153,7 +157,7 @@ together from what the results report.
 
 ## Requirements
 
-- The `work-with-youtube` skill, commit `b5fecd7` or later, installed by
+- The `work-with-youtube` skill, commit `8b9bc63` or later, installed by
   following its README, with everything listed in the Requirements section of
   its [`SKILL.md`](https://github.com/DRanger666/claude-code-youtube-skill/blob/main/SKILL.md#requirements)
   (Linux, its programs, the OpenRouter key, network), except the YouTube Data
