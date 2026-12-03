@@ -153,7 +153,7 @@ together from what the results report.
 
 ## Requirements
 
-- The `work-with-youtube` skill, commit `4e34345` or later, installed by
+- The `work-with-youtube` skill, commit `b5fecd7` or later, installed by
   following its README, with everything listed in the Requirements section of
   its [`SKILL.md`](https://github.com/DRanger666/claude-code-youtube-skill/blob/main/SKILL.md#requirements)
   (Linux, its programs, the OpenRouter key, network), except the YouTube Data
@@ -167,9 +167,16 @@ together from what the results report.
 
 ### The skill is a runtime dependency
 
+Dependencies run one way: the connector uses the skill, and the skill never
+uses the connector. Everything about YouTube, Gemini and the store belongs to
+the skill, even when only the connector needs it; the connector keeps only
+what makes it a claude.ai server: the tools and what they tell Claude, sign-in,
+the folder for saved files, and the queue for Gemini requests.
+
 The connector runs the skill as installed, not a copy of its own, so an update
 to the skill reaches it at once, and the two must agree on the Gemini script's
-arguments and on the lines it writes to stderr. At startup the server runs that
+arguments and on the lines it writes to stderr, and on the functions
+`youtube_video.mjs` exports, which the server checks for when it starts. At startup the server runs that
 Gemini script with every argument it can send and one deliberate fault (an
 empty clip; stills with an output limit of 0), which the script rejects after
 reading the arguments and before doing anything else, and asks the store script

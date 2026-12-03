@@ -1,31 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkGeminiScript, eventsInRange, savedFor, videoId } from '../src/youtube.js';
+import { checkGeminiScript, savedFor, videoId } from '../src/youtube.js';
 
-test('videoId accepts the usual URL forms and a bare ID', () => {
+// The skill's youtube_video.mjs reads the ID, and its tests hold the full
+// set of cases; these check that the connector uses it.
+test('videoId takes the ID from a link or a bare ID, through the skill', () => {
   for (const video of [
     'https://www.youtube.com/watch?v=DStYkSO4Cc0&list=PLBfV7qhH_6R0&index=32',
     'https://youtu.be/DStYkSO4Cc0?t=60',
-    'https://www.youtube.com/shorts/DStYkSO4Cc0',
-    'https://www.youtube.com/live/DStYkSO4Cc0',
     ' DStYkSO4Cc0 ',
   ]) assert.equal(videoId(video), 'DStYkSO4Cc0');
 });
 
-test('videoId refuses anything else', () => {
-  assert.throws(() => videoId('https://example.com/watch'), /Not a YouTube video URL or ID/);
-  assert.throws(() => videoId('short'), /Not a YouTube video URL or ID/);
-});
-
-test('eventsInRange keeps events that start inside a half-open range', () => {
-  const events = [0, 59_999, 60_000, 119_000, 120_000].map((tStartMs) => ({ tStartMs }));
-  const starts = (list) => list.map((event) => event.tStartMs);
-  assert.deepEqual(starts(eventsInRange(events, 60, 120)), [60_000, 119_000]);
-  assert.deepEqual(starts(eventsInRange(events, undefined, 60)), [0, 59_999]);
-  assert.deepEqual(starts(eventsInRange(events)), starts(events));
+test('videoId refuses a link on another site, as the skill does', () => {
+  assert.throws(() => videoId('https://example.com/watch?v=DStYkSO4Cc0'),
+    /^Error: Not a YouTube video link or ID: https:\/\/example.com\/watch\?v=DStYkSO4Cc0$/);
 });
 
 // video_info's last line comes from the installed skill's store script.
@@ -55,5 +48,19 @@ test('a skill too old for this connector is reported by name', async () => {
     await assert.rejects(checkGeminiScript(), /does not accept the arguments.*unrecognized arguments: --caller connector$/);
   } finally {
     delete process.env.PYTHON;
+  }
+});
+
+test('a skill whose youtube_video.mjs lacks what the connector calls is reported by name', () => {
+  const skill = mkdtempSync(join(tmpdir(), 'skill-'));
+  try {
+    mkdirSync(join(skill, 'scripts'));
+    writeFileSync(join(skill, 'scripts/youtube_video.mjs'), 'export const requireVideoId = () => {};\n');
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', 'await import(process.argv[1])',
+      join(import.meta.dirname, '../src/youtube.js')], { env: { ...process.env, SKILL_DIR: skill }, encoding: 'utf8' });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /youtube_video\.mjs lacks videoDetails, captions; update it \(commit \w+ or later\) and reinstall it/);
+  } finally {
+    rmSync(skill, { recursive: true });
   }
 });

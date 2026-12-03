@@ -9,33 +9,24 @@ import { join, resolve } from 'node:path';
 // Python scripts are found from the working folder.
 export const SKILL_DIR = resolve(process.env.SKILL_DIR ?? join(homedir(), '.claude/skills/work-with-youtube'));
 // The oldest skill commit this connector works with.
-const SKILL_COMMIT = '4e34345';
+const SKILL_COMMIT = 'b5fecd7';
 const update = `update it (commit ${SKILL_COMMIT} or later) and reinstall it`;
 const VIDEO_SCRIPT = join(SKILL_DIR, 'scripts/youtube_video.mjs');
-const captions = await import(VIDEO_SCRIPT).catch((error) => {
+// Everything about YouTube comes from the skill's youtube_video.mjs: reading
+// a video ID from a link, the video's details, and its captions. The
+// connector adds only what its tools need on top.
+const youtube = await import(VIDEO_SCRIPT).catch((error) => {
   throw new Error(`The installed work-with-youtube skill has no usable ${VIDEO_SCRIPT}; ${update}. ${error.message}`);
 });
+const missing = ['requireVideoId', 'videoDetails', 'captions'].filter((name) => typeof youtube[name] !== 'function');
+if (missing.length > 0) {
+  throw new Error(`The installed work-with-youtube skill's ${VIDEO_SCRIPT} lacks ${missing.join(', ')}; ${update}`);
+}
 const GEMINI_SCRIPT = join(SKILL_DIR, 'scripts/gemini_video.py');
 const STORE_SCRIPT = join(SKILL_DIR, 'scripts/store.py');
 const GEMINI_TIMEOUT_MS = 15 * 60 * 1000;
 
-export function videoId(video) {
-  const match = video.trim().match(/(?:v=|youtu\.be\/|shorts\/|live\/|embed\/)([A-Za-z0-9_-]{11})/);
-  if (match) return match[1];
-  if (/^[A-Za-z0-9_-]{11}$/.test(video.trim())) return video.trim();
-  throw new Error(`Not a YouTube video URL or ID: ${video}`);
-}
-
-export function watchUrl(id) {
-  return `https://www.youtube.com/watch?v=${id}`;
-}
-
-export function eventsInRange(events, start, end) {
-  return events.filter((event) => {
-    const seconds = (event.tStartMs ?? 0) / 1000;
-    return (start === undefined || seconds >= start) && (end === undefined || seconds < end);
-  });
-}
+export const videoId = (video) => youtube.requireVideoId(video);
 
 // What the store has saved for a video, in one line (store.py brief).
 export const savedFor = (id) => runStore(['brief', '--', id])
@@ -47,40 +38,17 @@ export const savedFor = (id) => runStore(['brief', '--', id])
 export async function describeVideo(video) {
   const id = videoId(video);
   const saved = savedFor(id);
-  let info;
+  let details;
   try {
-    info = await captions.videoInfo(id);
+    details = await youtube.videoDetails(id);
   } catch (error) {
     // What is saved is still worth knowing when YouTube does not answer.
     throw new Error(`${error.message}\n${await saved}`);
   }
-  let language;
-  try {
-    const track = captions.trackFor(info);
-    language = `${track.language_code} (${track.name?.text ?? 'captions'})`;
-  } catch (error) {
-    language = `no usable captions: ${error.message}`;
-  }
-  const basic = info.basic_info;
-  return [
-    `Title: ${basic.title}`,
-    `Channel: ${basic.author}`,
-    `Length: ${basic.duration} seconds`,
-    `Spoken-language captions: ${language}`,
-    `URL: ${watchUrl(id)}`,
-    await saved,
-  ].join('\n');
+  return `${details}\n${await saved}`;
 }
 
-export async function transcript(video, start, end) {
-  const id = videoId(video);
-  const info = await captions.videoInfo(id);
-  const track = captions.trackFor(info);
-  const events = eventsInRange(await captions.captionEvents(track), start, end);
-  if (events.length === 0) throw new Error('No captions in that time range');
-  const name = track.name?.text ?? track.language_code;
-  return captions.formatTranscript(info.basic_info.title, id, name, events);
-}
+export const transcript = (video, start, end) => youtube.captions(video, start, end);
 
 // Settings the caller may choose; the script holds their defaults and records
 // what was sent. detail is for stills only.
@@ -91,7 +59,7 @@ const python = () => process.env.PYTHON ?? 'python3';
 // A clip is start and end; stills are a list of times instead. The script
 // saves the answer in the store in any case; output is a copy for the user.
 function geminiArgs({ video, start, end, stills, prompt, transcriptMode, output, allowOverMediaLimit, repeat, ...settings }) {
-  const args = [GEMINI_SCRIPT, '--video-url', watchUrl(videoId(video)), '--caller', 'connector'];
+  const args = [GEMINI_SCRIPT, '--video-url', videoId(video), '--caller', 'connector'];
   args.push(...(stills ? ['--stills', stills.join(',')] : ['--start', String(start), '--end', String(end)]));
   args.push(...(transcriptMode ? ['--transcript'] : ['--prompt', prompt]));
   if (output) args.push('--output', output);
