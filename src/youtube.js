@@ -3,10 +3,18 @@
 import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
-export const SKILL_DIR = process.env.SKILL_DIR ?? join(homedir(), '.claude/skills/work-with-youtube');
-const captions = await import(join(SKILL_DIR, 'scripts/save_captions.mjs'));
+// Absolute, since import() would read a relative path from src/ while the
+// Python scripts are found from the working folder.
+export const SKILL_DIR = resolve(process.env.SKILL_DIR ?? join(homedir(), '.claude/skills/work-with-youtube'));
+// The oldest skill commit this connector works with.
+const SKILL_COMMIT = '4e34345';
+const update = `update it (commit ${SKILL_COMMIT} or later) and reinstall it`;
+const VIDEO_SCRIPT = join(SKILL_DIR, 'scripts/youtube_video.mjs');
+const captions = await import(VIDEO_SCRIPT).catch((error) => {
+  throw new Error(`The installed work-with-youtube skill has no usable ${VIDEO_SCRIPT}; ${update}. ${error.message}`);
+});
 const GEMINI_SCRIPT = join(SKILL_DIR, 'scripts/gemini_video.py');
 const STORE_SCRIPT = join(SKILL_DIR, 'scripts/store.py');
 const GEMINI_TIMEOUT_MS = 15 * 60 * 1000;
@@ -142,7 +150,7 @@ export const deleteVideoMedia = (video, videoOnly) => runStore(['delete', ...(vi
 export const deleteAnswer = (video, name) => runStore(['delete-answer', '--', videoId(video), name]);
 
 const outdated = (script, said) => new Error(`The installed work-with-youtube skill does not accept the arguments `
-  + `this connector sends; update it (commit 777b873 or later) and reinstall it. ${script} said: `
+  + `this connector sends; ${update}. ${script} said: `
   + `${said.trim().split('\n').at(-1) || 'nothing'}`);
 
 // The connector runs whatever version of the skill is installed, so check that
