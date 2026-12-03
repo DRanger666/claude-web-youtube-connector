@@ -39,7 +39,13 @@ export const savedFor = (id) => runStore(['brief', '--', id])
 export async function describeVideo(video) {
   const id = videoId(video);
   const saved = savedFor(id);
-  const info = await captions.videoInfo(id);
+  let info;
+  try {
+    info = await captions.videoInfo(id);
+  } catch (error) {
+    // What is saved is still worth knowing when YouTube does not answer.
+    throw new Error(`${error.message}\n${await saved}`);
+  }
   let language;
   try {
     const track = captions.trackFor(info);
