@@ -2,9 +2,10 @@
 
 A remote MCP server that gives Claude on the web and in the Claude apps the
 YouTube tools that the [`work-with-youtube`](https://github.com/DRanger666/claude-code-youtube-skill)
-skill gives Claude Code: captions in the language spoken in the video, and
-Gemini, through OpenRouter, for what captions cannot give, such as slides or
-on-screen text.
+skill gives Claude Code: captions in the language spoken in the video; a
+speech-to-text transcript, with speakers, for a video without usable captions;
+and Gemini for what captions cannot give, such as slides or on-screen text.
+Both models are reached through OpenRouter.
 
 claude.ai can use only connectors it reaches over the internet. This server is
 meant to run on your own computer, published through Tailscale Funnel, rather
@@ -14,8 +15,8 @@ often blocks caption requests from data centers. The cost is that the
 connector works only while that computer is on and awake.
 
 The server adds no YouTube or Gemini logic of its own. It runs the installed
-skill's `scripts/youtube_video.mjs`, `scripts/gemini_video.py` and
-`scripts/store.py`, so Claude Code
+skill's `scripts/youtube_video.mjs`, `scripts/gemini_video.py`,
+`scripts/transcribe.py` and `scripts/store.py`, so Claude Code
 and Claude on the web behave the same way, and a fix to the skill reaches both.
 
 ## Tools
@@ -25,6 +26,7 @@ and Claude on the web behave the same way, and a fix to the skill reaches both.
 | `video_info` | Title, channel, length, which spoken-language captions exist, and in one line what the store has saved for the video (the skill's `store.py brief`); Claude is asked to call it once when a video first comes up in a chat |
 | `captions` | Spoken-language captions as timestamped paragraphs, for the whole video or a time range; never machine-translated |
 | `gemini` | A question, or a transcript, about one clip of a video, sent as 360p video with its sound (or the sound only, for a transcript); the answer is always saved in the store |
+| `transcribe` | A speech-to-text transcript of a video's sound by Microsoft's MAI-Transcribe 2.5, the whole video in one request unless a span is given: lines with video time and a speaker number; no doubt marks, which the tool's description tells Claude; saved in the store like `gemini`'s answers |
 | `gemini_stills` | A question about still frames at the times Claude gives, at the video's full resolution, for text and other detail; saved like `gemini` |
 | `stored_videos` | The videos in the store: title, saved answers, kept media and their size, last use |
 | `video_material` | One video's saved answers (span, settings, date, state, and how each finished request ended) and kept media, and this server's requests for it |
@@ -61,9 +63,10 @@ never passed.
 
 ## The saved-files folder
 
-`captions`, `gemini` and `gemini_stills` also take `save_as`, a path inside the
+`captions`, `transcribe`, `gemini` and `gemini_stills` also take `save_as`, a path inside the
 saved-files folder, `~/YouTube_from_Claude`, for files the user wants to keep
-there; for the Gemini tools it is a copy, since the store keeps every answer.
+there; for `transcribe` and the Gemini tools it is a copy, since the store
+keeps every answer.
 `save_file`, `list_files` and `read_file` work in the same folder. Paths are
 relative to it, paths that leave it are refused, and an existing file is
 replaced only when Claude sets `overwrite`.
@@ -189,8 +192,8 @@ arguments and on the lines it writes to stderr, and on the functions
 `youtube_video.mjs` exports, which the server checks for when it starts. At startup the server runs that
 Gemini script with every argument it can send and one deliberate fault (an
 empty clip; stills with an output limit of 0), which the script rejects after
-reading the arguments and before doing anything else, and asks the store script
-for its help text. If the
+reading the arguments and before doing anything else, does the same with
+`transcribe.py` (an empty span), and asks the store script for its help text. If the
 script rejects an argument instead, the server refuses to start and says which;
 the service log shows it. `npm test` runs the same check.
 

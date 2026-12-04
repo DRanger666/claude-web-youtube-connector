@@ -28,6 +28,32 @@ case $1 in
     esac
     exit 0 ;;
 esac
+# transcribe.py: names a speech answer, logs an attempt and a summary naming
+# the arguments it was given, and saves the transcript; a note "fail" fails.
+case $1 in
+  */transcribe.py)
+    shift
+    settings=""
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --video-url) id=$2; shift ;;
+        --output) output=$2; shift ;;
+        --allow-over-media-limit|--repeat) settings="$settings $1" ;;
+        --caller|--start|--end|--note) settings="$settings $1 $2"; [ "$1" = --note ] && note=$2; shift ;;
+      esac
+      shift
+    done
+    folder="$YOUTUBE_STORE/video_data/yt-$id/gemini"
+    mkdir -p "$folder"
+    answer="$folder/speech_$$.md"
+    echo "answer: $answer" >&2
+    echo "attempt 1: 200 in 0.1s" >&2
+    if [ "$note" = fail ]; then echo "request fake failed;$settings" >&2; echo "Fake transcription failure" >&2; exit 1; fi
+    printf '[00:00.040] S0: words\n' > "$answer"
+    echo "request fake ok;$settings" >&2
+    if [ -n "$output" ]; then mkdir -p "$(dirname "$output")"; cp "$answer" "$output"; echo "$output"; else cat "$answer"; fi
+    exit 0 ;;
+esac
 shift
 settings=""
 while [ $# -gt 0 ]; do

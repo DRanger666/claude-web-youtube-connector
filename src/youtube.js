@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 // Python scripts are found from the working folder.
 export const SKILL_DIR = resolve(process.env.SKILL_DIR ?? join(homedir(), '.claude/skills/work-with-youtube'));
 // The oldest skill commit this connector works with.
-const SKILL_COMMIT = 'c773d25';
+const SKILL_COMMIT = '8fe2de2';
 const update = `update it (commit ${SKILL_COMMIT} or later) and reinstall it`;
 const VIDEO_SCRIPT = join(SKILL_DIR, 'scripts/youtube_video.mjs');
 // Everything about YouTube comes from the skill's youtube_video.mjs: reading
@@ -26,6 +26,7 @@ if (missing.length > 0) {
 }
 const GEMINI_SCRIPT = join(SKILL_DIR, 'scripts/gemini_video.py');
 const STORE_SCRIPT = join(SKILL_DIR, 'scripts/store.py');
+const TRANSCRIBE_SCRIPT = join(SKILL_DIR, 'scripts/transcribe.py');
 const GEMINI_TIMEOUT_MS = 15 * 60 * 1000;
 
 const CALLER = { caller: 'connector' };
@@ -75,6 +76,18 @@ function geminiArgs({ video, start, end, stills, prompt, transcriptMode, output,
   return args;
 }
 
+// A speech-to-text transcript: the whole video unless start or end is given.
+function transcribeArgs({ video, start, end, output, allowOverMediaLimit, repeat, note }) {
+  const args = [TRANSCRIBE_SCRIPT, '--video-url', videoId(video), '--caller', 'connector'];
+  if (start !== undefined) args.push('--start', String(start));
+  if (end !== undefined) args.push('--end', String(end));
+  if (output) args.push('--output', output);
+  if (allowOverMediaLimit) args.push('--allow-over-media-limit');
+  if (repeat) args.push('--repeat');
+  if (note !== undefined) args.push('--note', note);
+  return args;
+}
+
 // The error a Gemini request ended with. The script's summary line
 // ("request ...") comes just before it, and the error can take several lines,
 // such as the kept videos to choose from when a download would pass the media
@@ -88,10 +101,11 @@ export function scriptError(stderr, fallback) {
 // The script names the answer's file in the store first ("answer: PATH"),
 // reports each attempt on its own stderr line as it happens, then a summary
 // of the request, and ends with the reason when it fails; onLog gets every
-// line.
+// line. transcribe.py, for a request marked speech, does the same.
 export function askGemini(request, onLog = () => {}) {
+  const { speech, ...rest } = request;
   return new Promise((resolve, reject) => {
-    const child = execFile(python(), geminiArgs(request), { timeout: GEMINI_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
+    const child = execFile(python(), speech ? transcribeArgs(rest) : geminiArgs(rest), { timeout: GEMINI_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
       (error, stdout, stderr) => (error ? reject(new Error(scriptError(stderr, error.message))) : resolve(stdout.trim())));
     createInterface({ input: child.stderr }).on('line', onLog);
   });
@@ -148,6 +162,12 @@ export async function checkGeminiScript() {
     });
     if (!stderr.includes(refusal)) throw outdated(GEMINI_SCRIPT, stderr);
   }
+  const speech = { video: 'DStYkSO4Cc0', start: 1, end: 0, output: '/dev/null', allowOverMediaLimit: true, repeat: true,
+    note: 'startup check' };
+  const said = await new Promise((resolve) => {
+    execFile(python(), transcribeArgs(speech), { timeout: 30_000 }, (error, stdout, stderr) => resolve(String(stderr)));
+  });
+  if (!said.includes('Require start < end')) throw outdated(TRANSCRIBE_SCRIPT, said);
   // The store script's help names its commands; asking for it changes nothing.
   const help = await new Promise((resolve) => {
     execFile(python(), [STORE_SCRIPT, '--help'], { timeout: 30_000 }, (error, stdout, stderr) => resolve(`${stdout}${stderr}`));

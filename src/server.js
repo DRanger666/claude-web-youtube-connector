@@ -35,9 +35,10 @@ const WAIT_SECONDS = Number(process.env.GEMINI_WAIT_SECONDS ?? 200);
 // or its error.
 const INSTRUCTIONS = `YouTube tools that run on the user's own computer.
 
-For each video, use captions first, and Gemini only for what captions cannot
-give: anything visual (slides, a board, on-screen text, what happens on
-screen), or speech in a video without usable captions.
+For each video, use captions first. For speech in a video without usable
+captions, use transcribe (a speech-to-text model, cheap, the whole video at
+once). Use Gemini only for what neither gives: anything visual (slides, a
+board, on-screen text, what happens on screen).
 
 - When a video first comes up in a chat, call video_info once: it also says
   what is saved for the video.
@@ -210,6 +211,40 @@ export function createServer() {
     if (!transcriptMode && !prompt) throw new Error('Give a prompt, or set transcript to true');
     const label = `${videoId(video)} ${transcriptMode ? 'transcript' : 'question'} ${start}-${end}s`;
     return runGemini({ video, start, end, prompt, transcriptMode, ...settings }, label, save_as, overwrite, wait);
+  }));
+
+  server.registerTool('transcribe', {
+    description: 'Transcribe the speech of a YouTube video that has no usable captions, with Microsoft\'s MAI-Transcribe '
+      + '2.5, a speech-to-text model: by default the whole video in one request (a 45-minute debate took 19 seconds '
+      + 'and cost $0.076; $0.10 an hour of audio). Give start and end only for part of a video. Paid per request; a '
+      + 'saved transcript (speech_START-ENDs_ID.md, which video_info lists) costs nothing. '
+      + `${downloadNote.replace('Gemini request', 'request')} ${savedNote}\n\n`
+      + 'The transcript is a header, then lines "[MM:SS.mmm] S0: text" in video time. Read the header and pass on '
+      + 'what it says. Speakers are numbered by the model, not named, and the numbers hold only within one '
+      + 'transcript: name them only from what is said (a host introducing a guest) or what the user tells you, and '
+      + 'say so; a short reply inside a long turn may be given to the wrong speaker. The model marks no doubt: every '
+      + 'word reads as certain, clear or not. Judge the words yourself as for a Gemini transcript (words that cannot '
+      + 'be what was said there; look up names and terms with a web search), report a suspected mishearing as your '
+      + 'inference without changing the transcript, and tell the user it is unverified. It writes fillers, and in '
+      + 'mixed speech often each language in its own script. Every word\'s times are kept in NAME.reply.json, which '
+      + 'read_material reads, for finding the second a word was said. Use the gemini tool\'s transcript instead when '
+      + 'the user asks, or for a stretch where knowing which words were unclear matters.',
+    inputSchema: {
+      video,
+      start: seconds('Start; unset is the start of the video').optional(),
+      end: seconds('End; unset is the end of the video').optional(),
+      save_as: saveAs,
+      overwrite,
+      wait: geminiSettings.wait,
+      note: z.string().optional().describe('Why this request, kept with its record'),
+      allow_over_media_limit: geminiSettings.allow_over_media_limit,
+      repeat: z.boolean().optional().describe('Send even if the same transcription is running; unset, that is refused'),
+    },
+    annotations: { openWorldHint: true },
+  }, ({ video, start, end, save_as, overwrite, wait, ...settings }) => textResult('transcribe', async () => {
+    if (start !== undefined && end !== undefined && end <= start) throw new Error('end must be after start');
+    const label = `${videoId(video)} speech ${start ?? 0}-${end ?? 'end'}s`;
+    return runGemini({ video, start, end, speech: true, ...settings }, label, save_as, overwrite, wait);
   }));
 
   server.registerTool('gemini_stills', {

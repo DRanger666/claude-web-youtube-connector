@@ -35,8 +35,8 @@ test('lists exactly the YouTube tools and sends the usage rules', async () => {
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((tool) => tool.name).sort(),
     ['captions', 'delete_answer', 'delete_video_media', 'gemini', 'gemini_stills', 'list_files', 'read_file',
-      'read_material', 'save_file', 'stored_videos', 'video_info', 'video_material']);
-  assert.match(client.getInstructions(), /captions first, and Gemini only/);
+      'read_material', 'save_file', 'stored_videos', 'transcribe', 'video_info', 'video_material']);
+  assert.match(client.getInstructions(), /captions first\. For speech in a video without usable\ncaptions, use transcribe/);
   await client.close();
 });
 
@@ -54,6 +54,8 @@ test('the usage rules are short, and each tool carries its own guidance', async 
   assert.match(describe('gemini_stills'), /T and T\+1/);
   assert.match(describe('video_material'), /OLDER prompt/);
   assert.match(describe('captions'), /translate them yourself/);
+  assert.match(describe('transcribe'), /numbered by the model, not named/);
+  assert.match(describe('transcribe'), /marks no doubt/);
   await client.close();
 });
 

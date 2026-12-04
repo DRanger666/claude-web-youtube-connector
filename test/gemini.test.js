@@ -113,3 +113,18 @@ test('without waiting, several requests start at once, three run at a time, and 
   const listing = await call('video_material', { video });
   assert.equal(listing.split('\n').filter((line) => / ok since \S+; answer question_\d+\.md$/.test(line)).length, 4);
 });
+
+test('transcribe runs the speech-to-text script on the whole video unless a span is given', async () => {
+  const whole = await call('transcribe', { video: 'DStYkSO4Cc0' });
+  assert.match(whole, /^\[00:00\.040\] S0: words\nSaved in the store as speech_\d+\.md\nrequest fake ok; --caller connector$/);
+  const part = await call('transcribe', { video: 'DStYkSO4Cc0', start: 60, end: 120, note: 'why', repeat: true,
+    save_as: 'Hegel/speech.md' });
+  assert.match(part, /request fake ok; --caller connector --start 60 --end 120 --repeat --note why$/);
+  assert.equal(await readFile(saved('Hegel/speech.md'), 'utf8'), '[00:00.040] S0: words\n');
+  assert.match(await material(), /DStYkSO4Cc0 speech 60-120s  ok since \S+; answer speech_\d+\.md/);
+  const failed = await client.callTool({ name: 'transcribe', arguments: { video: 'DStYkSO4Cc0', note: 'fail' } });
+  assert.ok(failed.isError);
+  assert.match(failed.content[0].text, /^Fake transcription failure\nrequest fake failed; --caller connector --note fail$/);
+  const backwards = await client.callTool({ name: 'transcribe', arguments: { video: 'DStYkSO4Cc0', start: 9, end: 3 } });
+  assert.equal(backwards.content[0].text, 'end must be after start');
+});
