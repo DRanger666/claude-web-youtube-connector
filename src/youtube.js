@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 // Python scripts are found from the working folder.
 export const SKILL_DIR = resolve(process.env.SKILL_DIR ?? join(homedir(), '.claude/skills/work-with-youtube'));
 // The oldest skill commit this connector works with.
-const SKILL_COMMIT = '8fe2de2';
+const SKILL_COMMIT = '9316307';
 const update = `update it (commit ${SKILL_COMMIT} or later) and reinstall it`;
 const VIDEO_SCRIPT = join(SKILL_DIR, 'scripts/youtube_video.mjs');
 // Everything about YouTube comes from the skill's youtube_video.mjs: reading

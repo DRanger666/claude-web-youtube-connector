@@ -221,11 +221,13 @@ export function createServer() {
       + `${downloadNote.replace('Gemini request', 'request')} ${savedNote}\n\n`
       + 'The transcript is a header, then lines "[MM:SS.mmm] S0: text" in video time. Read the header and pass on '
       + 'what it says. Speakers are numbered by the model, not named, and the numbers hold only within one '
-      + 'transcript: name them only from what is said (a host introducing a guest) or what the user tells you, and '
-      + 'say so; a short reply inside a long turn may be given to the wrong speaker. The model marks no doubt: every '
-      + 'word reads as certain, clear or not. Judge the words yourself as for a Gemini transcript (words that cannot '
-      + 'be what was said there; look up names and terms with a web search), report a suspected mishearing as your '
-      + 'inference without changing the transcript, and tell the user it is unverified. It writes fillers, and in '
+      + 'transcript, and one person can get two: name them only from what is said (a host introducing a guest) or '
+      + 'what the user tells you, and say so; a short reply inside a long turn may be given to the wrong speaker. The '
+      + 'model marks no doubt: every word reads as certain, clear or not, and the same audio sent again came back with '
+      + 'a few words different, so a second request is no check on the first. Judge the words yourself as for a Gemini '
+      + 'transcript (words that cannot be what was said there; look up names and terms with a web search), report a '
+      + 'suspected mishearing as your inference without changing the transcript, and tell the user it is unverified. '
+      + 'It writes fillers, and in '
       + 'mixed speech often each language in its own script. Every word\'s times are kept in NAME.reply.json, which '
       + 'read_material reads, for finding the second a word was said. Use the gemini tool\'s transcript instead when '
       + 'the user asks, or for a stretch where knowing which words were unclear matters.',
