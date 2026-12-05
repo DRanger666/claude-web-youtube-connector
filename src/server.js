@@ -308,13 +308,15 @@ export function createServer() {
   }, () => textResult('stored_videos', () => storedVideos()));
 
   server.registerTool('video_material', {
-    description: 'One video\'s saved Gemini answers, each with its span, settings, date and state and, once its request '
-      + 'has ended, its time, finish reason, tokens and cost; its kept media; and this server\'s requests for it, '
-      + 'including queued ones and ones that failed before reaching Gemini. The states are ok; partial, cut off, so '
-      + 'do not rely on it; failed, with only its record; and running. A transcript marked OLDER prompt was made with '
-      + 'an earlier transcript prompt: usable, but tell the user. Use it when video_info lists saved answers that may '
-      + 'cover the need, to see their details, and after a request started with wait set to false; read an answer '
-      + 'with read_material.',
+    description: 'One video\'s saved material: Gemini\'s answers and the speech-to-text transcripts of the transcribe '
+      + 'tool. A name\'s start says which service made it: transcript_, question_ and stills_ are Gemini\'s, speech_ '
+      + 'is the speech-to-text model\'s. Each is listed with its span, settings, date and state and, once its request '
+      + 'has ended, its time, finish reason, tokens and cost; then the video\'s kept media; and this server\'s requests '
+      + 'for it, including queued ones, ones still getting their media, and ones that failed before anything was sent. '
+      + 'The states are ok; partial, cut off, so do not rely on it; failed, with only its record; and running. A Gemini '
+      + 'transcript marked OLDER prompt was made with an earlier transcript prompt: usable, but tell the user. Use it '
+      + 'when video_info lists saved material that may cover the need, to see its details, and after a request started '
+      + 'with wait set to false; read one with read_material.',
     inputSchema: { video },
     annotations: { readOnlyHint: true },
   }, ({ video }) => textResult('video_material', async () => {
@@ -324,8 +326,9 @@ export function createServer() {
   }));
 
   server.registerTool('read_material', {
-    description: 'Read one saved Gemini answer of a video by the name video_material shows, or its record, which '
-      + 'holds the request\'s settings and Gemini\'s summary of its thinking.',
+    description: 'Read one saved answer or transcript of a video, Gemini\'s or the speech-to-text model\'s, by the '
+      + 'name video_material shows, or its record, which holds the request\'s settings and, for a Gemini answer, '
+      + 'Gemini\'s summary of its thinking.',
     inputSchema: { video, name: answerName },
     annotations: { readOnlyHint: true },
   }, ({ video, name }) => textResult('read_material', () => readMaterial(video, name)));
@@ -340,7 +343,8 @@ export function createServer() {
   }, ({ video, video_only }) => textResult('delete_video_media', () => deleteVideoMedia(video, video_only)));
 
   server.registerTool('delete_answer', {
-    description: 'Delete one saved Gemini answer of a video, with its record. Only when the user asks for that answer to be deleted.',
+    description: 'Delete one saved answer or transcript of a video, Gemini\'s or the speech-to-text model\'s, with its '
+      + 'record. Only when the user asks for that one to be deleted.',
     inputSchema: { video, name: z.string().describe('The answer\'s name as video_material shows it') },
     annotations: { destructiveHint: true },
   }, ({ video, name }) => textResult('delete_answer', () => deleteAnswer(video, name)));

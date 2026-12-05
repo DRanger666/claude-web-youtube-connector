@@ -18,8 +18,8 @@ case $1 in
     case $command in
       list) echo "DStYkSO4Cc0  'A talk'; 1 answer; media 339 MB (audio 38 MB, video 301 MB); last used 2026-11-30 10:00"
             echo "1 video; kept media 339 MB of the 5 GB limit, in $YOUTUBE_STORE" ;;
-      read) cat "$YOUTUBE_STORE/video_data/yt-$3/gemini/$4" || exit 1 ;;
-      show) echo "$3  'A talk'"; ls "$YOUTUBE_STORE/video_data/yt-$3/gemini" 2>/dev/null ;;
+      read) cat "$YOUTUBE_STORE/video_data/yt-$3/material/$4" || exit 1 ;;
+      show) echo "$3  'A talk'"; ls "$YOUTUBE_STORE/video_data/yt-$3/material" 2>/dev/null ;;
       delete|delete-answer)
          case " $* " in
            *" -- DStYkSO4Cc0 "*) echo "store.py $*" ;;
@@ -43,7 +43,7 @@ case $1 in
       esac
       shift
     done
-    folder="$YOUTUBE_STORE/video_data/yt-$id/gemini"
+    folder="$YOUTUBE_STORE/video_data/yt-$id/material"
     mkdir -p "$folder"
     answer="$folder/speech_$$.md"
     # A note "late": 4 seconds pass before the answer is named, as a download does.
@@ -68,7 +68,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-folder="$YOUTUBE_STORE/video_data/yt-$id/gemini"
+folder="$YOUTUBE_STORE/video_data/yt-$id/material"
 mkdir -p "$folder"
 answer="$folder/question_$$.md"
 set -- $prompt

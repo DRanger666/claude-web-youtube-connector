@@ -53,6 +53,11 @@ test('the usage rules are short, and each tool carries its own guidance', async 
   assert.match(describe('gemini'), /never use low/);
   assert.match(describe('gemini_stills'), /T and T\+1/);
   assert.match(describe('video_material'), /OLDER prompt/);
+  for (const name of ['video_material', 'read_material', 'delete_answer']) {
+    assert.doesNotMatch(describe(name), /saved Gemini answer/);
+    assert.match(describe(name), /speech-to-text/);
+  }
+  assert.match(describe('video_material'), /transcript_, question_ and stills_ are Gemini's, speech_ is the speech-to-text model's/);
   assert.match(describe('captions'), /translate them yourself/);
   assert.match(describe('transcribe'), /numbered by the model, not named/);
   assert.match(describe('transcribe'), /marks no doubt/);
