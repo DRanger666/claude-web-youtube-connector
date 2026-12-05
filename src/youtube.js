@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 // Python scripts are found from the working folder.
 export const SKILL_DIR = resolve(process.env.SKILL_DIR ?? join(homedir(), '.claude/skills/work-with-youtube'));
 // The oldest skill commit this connector works with.
-const SKILL_COMMIT = 'c4ecc32';
+const SKILL_COMMIT = 'd010d54';
 const update = `update it (commit ${SKILL_COMMIT} or later) and reinstall it`;
 const VIDEO_SCRIPT = join(SKILL_DIR, 'scripts/youtube_video.mjs');
 // Everything about YouTube comes from the skill's youtube_video.mjs: reading
@@ -27,7 +27,12 @@ if (missing.length > 0) {
 const GEMINI_SCRIPT = join(SKILL_DIR, 'scripts/gemini_video.py');
 const STORE_SCRIPT = join(SKILL_DIR, 'scripts/store.py');
 const TRANSCRIBE_SCRIPT = join(SKILL_DIR, 'scripts/transcribe.py');
-const GEMINI_TIMEOUT_MS = 15 * 60 * 1000;
+// A backstop against a hung process, not a limit on work: the skill stops a
+// download only when it stalls (no bytes for 2 minutes), so a long video's
+// download may take as long as it needs. A store command can wait this long
+// for a download to release the media lock. (15 minutes until 2026-12-05, which
+// would have stopped long downloads; experiments 2026-12-05-download-progress.)
+const JOB_TIMEOUT_MS = 3 * 60 * 60 * 1000;
 
 const CALLER = { caller: 'connector' };
 
@@ -105,7 +110,7 @@ export function scriptError(stderr, fallback) {
 export function askGemini(request, onLog = () => {}) {
   const { speech, ...rest } = request;
   return new Promise((resolve, reject) => {
-    const child = execFile(python(), speech ? transcribeArgs(rest) : geminiArgs(rest), { timeout: GEMINI_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
+    const child = execFile(python(), speech ? transcribeArgs(rest) : geminiArgs(rest), { timeout: JOB_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
       (error, stdout, stderr) => (error ? reject(new Error(scriptError(stderr, error.message))) : resolve(stdout.trim())));
     createInterface({ input: child.stderr }).on('line', onLog);
   });
@@ -118,7 +123,7 @@ const MAX_READ_CHARS = 500_000;
 
 function runStore(args) {
   return new Promise((resolve, reject) => {
-    execFile(python(), [STORE_SCRIPT, ...args], { timeout: GEMINI_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 },
+    execFile(python(), [STORE_SCRIPT, ...args], { timeout: JOB_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 },
       (error, stdout, stderr) => (error
         ? reject(new Error(String(stderr).trim() || error.message))
         : resolve(String(stdout).trimEnd())));

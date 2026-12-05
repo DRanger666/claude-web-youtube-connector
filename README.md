@@ -53,7 +53,11 @@ track), the first time a request needs it. Only one download runs at a time,
 for Claude Code and the connector together. The download runs inside the
 request's job, so a first request on a long video can take minutes (about 2.5
 for 78 minutes); the `wait` setting's description tells Claude to start it with
-`wait: false`.
+`wait: false`. A download has no time limit while it is receiving data: the
+skill stops it only when nothing has arrived for 2 minutes (see the skill's
+README, "Media"). A job's own limit is 3 hours, a backstop against a hung
+process only; until 2026-12-05 it was 15 minutes, which a long video's
+download could pass.
 Before a download, its size is checked against the store's limits (5 GB of kept
 media, 5 GB of disk left free, in its `settings.json`). Over the media limit,
 the request is refused with the kept videos listed least recently used first,
@@ -173,7 +177,7 @@ together from what the results report.
 
 ## Requirements
 
-- The `work-with-youtube` skill, commit `c773d25` or later, installed by
+- The `work-with-youtube` skill, commit `d010d54` or later, installed by
   following its README, with everything listed in the Requirements section of
   its [`SKILL.md`](https://github.com/DRanger666/claude-code-youtube-skill/blob/main/SKILL.md#requirements)
   (Linux, its programs, the OpenRouter key, network), except the YouTube Data
