@@ -57,6 +57,7 @@ test('the usage rules are short, and each tool carries its own guidance', async 
   assert.match(describe('transcribe'), /numbered by the model, not named/);
   assert.match(describe('transcribe'), /marks no doubt/);
   assert.match(describe('transcribe'), /one person can get two/);
+  assert.match(describe('transcribe'), /written as its sound/);
   await client.close();
 });
 
