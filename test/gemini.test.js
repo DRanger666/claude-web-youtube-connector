@@ -61,6 +61,22 @@ test('a slow answer returns its name in time, lands in the store later, and is c
   assert.match(await gemini('0 ok', { save_as: 'Hegel/slow.md', overwrite: true }), /copied to Hegel\/slow\.md in /);
 });
 
+test('with wait false a first request returns at once, before its download names the answer', async () => {
+  const started = Date.now();
+  const text = await gemini('4 ok late', { start: 600, end: 660, wait: false });
+  assert.ok(Date.now() - started < 3500, `took ${Date.now() - started} ms`);
+  assert.match(text, /^Started; it is getting the video's media first \(a first request on a video downloads them\), so the answer has no name yet; video_material for DStYkSO4Cc0/);
+  assert.match(await material(), /  DStYkSO4Cc0 question 600-660s  running since \S+; getting the media first, no answer name yet/);
+  await sleep(4500);
+  assert.match(await material(), new RegExp(String.raw`  DStYkSO4Cc0 question 600-660s  ok since \S+; answer ${NAME}`));
+});
+
+test('a refusal after a request was started shows whole in video_material', async () => {
+  await gemini('0 limit', { start: 700, end: 760, wait: false });
+  await sleep(300);
+  assert.match(await material(), /question 700-760s  failed since \S+; answer question_\d+\.md: Not downloaded: over the 5 GB limit\.\n    Kept videos, least recently used first:\n      aaaaaaaaaaa  4 MB\n    Ask the user which to delete\./);
+});
+
 test('a failure is returned with its summary, and video_material keeps it', async () => {
   assert.equal(await gemini('0 fail'), 'Fake Gemini failure\nrequest fake failed; --caller connector --start 0 --end 60');
   assert.match(await material(), /  DStYkSO4Cc0 question 0-60s  failed since \S+; answer question_\d+\.md: Fake Gemini failure/);

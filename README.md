@@ -111,15 +111,22 @@ the store:
 - By default the call waits up to 200 seconds. If the answer arrives, Claude
   gets it; if not, Claude gets the answer's name in the store and the request
   keeps running.
-- With `wait: false` the call returns at once, so Claude can start several clips
-  and collect them later. Three requests run at a time; the rest queue.
+- With `wait: false` the call returns within 2 seconds, so Claude can start
+  several requests and collect them later. Three requests run at a time; the
+  rest queue. The script names an answer only once its media are ready, so for
+  a first request on a video, which downloads first, the call returns before
+  the name exists, and `video_material` shows the job getting its media until
+  then. (Until 2026-12-05 the call waited for the name, so a first request sat
+  through the whole download and could run into claude.ai's 230 seconds;
+  Claude on claude.ai reported it.)
 - `video_material` shows each answer's state: running, ok, `partial` (cut off
   at Gemini's output limit) or failed (only its record), and for each request
   that reached Gemini the summary line's finish reason, tokens and cost, which
   a `wait: false` call never returns itself. It also lists this
   server's requests for the video since it started, which covers what the store
   cannot show: requests still queued here, and ones that failed before reaching
-  Gemini, such as a download refused over the media limit.
+  Gemini, such as a download refused over the media limit, with the whole
+  error, which for that refusal lists the kept videos to choose from.
 - An identical request (same video, span or stills, prompt and settings) sent
   while one is running, from here or from Claude Code, waits for it and returns
   its answer; `repeat` sends it anyway.

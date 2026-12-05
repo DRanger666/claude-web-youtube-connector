@@ -69,10 +69,11 @@ done
 folder="$YOUTUBE_STORE/video_data/yt-$id/gemini"
 mkdir -p "$folder"
 answer="$folder/question_$$.md"
-echo "answer: $answer" >&2
 set -- $prompt
+# "SECONDS ok late": the time passes before the answer is named, as a first
+# request's download does.
+if [ "$3" = late ]; then sleep "$1"; echo "answer: $answer" >&2; else echo "answer: $answer" >&2; sleep "$1"; fi
 echo "attempt 1: 200 in $1s" >&2
-sleep "$1"
 case $2 in
   fail) echo "request fake failed;$settings" >&2; echo "Fake Gemini failure" >&2; exit 1 ;;
   limit) echo "request fake failed;$settings" >&2

@@ -95,6 +95,9 @@ const geminiSettings = {
 };
 
 // The answer is saved in the store in any case; save_as is a copy for the user.
+// How long a call with wait set to false waits for the answer's name.
+const NAME_WAIT_MS = 2000;
+
 async function runGemini(request, label, saveAs, overwrite, wait) {
   const output = saveAs === undefined ? undefined : insidePath(saveAs);
   if (output && existsSync(output) && !overwrite) throw new Error(`${saveAs} already exists; set overwrite to true to replace it`);
@@ -106,8 +109,15 @@ async function runGemini(request, label, saveAs, overwrite, wait) {
   const copy = output ? ` and copied to ${saveAs} in ${FILES_DIR}` : '';
   if (wait === false) {
     if (job.state === 'queued') return `Queued behind ${MAX_RUNNING} running requests; ${where}`;
-    const path = await Promise.race([answer, done.then(() => null, () => null)]);
-    if (path === null) await done; // it ended without naming one: report how
+    // The script names the answer only once its media are ready, after a
+    // first request's download, which can take minutes: a short wait gives
+    // the name when the media are kept, and the call never waits for more.
+    const path = await Promise.race([answer, done.then(() => null, () => null), sleep(NAME_WAIT_MS, undefined)]);
+    if (path === undefined) {
+      return `Started; it is getting the video's media first (a first request on a video downloads them), so the answer `
+        + `has no name yet; ${where}`;
+    }
+    if (path === null) await done; // it ended at once without naming one: report how
     return `Started; ${named(path)}; ${where}`;
   }
   const summary = await Promise.race([done, sleep(WAIT_SECONDS * 1000, null)]);

@@ -79,8 +79,10 @@ const fileName = (path) => path.split('/').at(-1);
 // This server's jobs for one video since it started, one line each.
 export function jobsFor(video) {
   return jobs.filter((job) => job.video === video).map((job) => {
-    const answer = job.path ? `; answer ${fileName(job.path)}` : '';
-    const error = job.error ? `: ${job.error.split('\n')[0].slice(0, 300)}` : '';
+    const answer = job.path ? `; answer ${fileName(job.path)}`
+      : job.state === 'running' ? '; getting the media first, no answer name yet' : '';
+    // The whole error: a refused download lists the kept videos to choose from.
+    const error = job.error ? `: ${job.error.slice(0, 2000).replaceAll('\n', '\n    ')}` : '';
     return `  ${job.label}  ${job.state} since ${job.since}${answer}${error}`;
   });
 }
