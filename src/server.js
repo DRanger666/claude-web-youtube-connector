@@ -119,8 +119,11 @@ async function runGemini(request, label, saveAs, overwrite, wait) {
 }
 
 // Said in both Gemini tools' descriptions.
-const downloadNote = 'The first Gemini request on a video downloads the whole video to this computer once, which takes '
-  + 'minutes on a long one (about 2.5 for 78 minutes); later requests on it start at once.';
+const downloadNote = 'The first question or stills request on a video downloads the whole video to this computer once, '
+  + 'which takes minutes on a long one (about 2.5 for 78 minutes); later requests on it start at once. A transcript '
+  + 'downloads only the audio track (about 1 MB a minute).';
+const audioNote = 'The first request on a video downloads only its audio track to this computer (about 1 MB a minute), '
+  + 'never the video.';
 const savedNote = 'Every answer is saved in the store, where video_material lists it, and returned if it arrives in time; '
   + 'save_as also copies it to the user\'s files.';
 
@@ -218,7 +221,7 @@ export function createServer() {
       + '2.5, a speech-to-text model: by default the whole video in one request (a 45-minute debate took 19 seconds '
       + 'and cost $0.076; $0.10 an hour of audio). Give start and end only for part of a video. Paid per request; a '
       + 'saved transcript (speech_START-ENDs_ID.md, which video_info lists) costs nothing. '
-      + `${downloadNote.replace('Gemini request', 'request')} ${savedNote}\n\n`
+      + `${audioNote} ${savedNote}\n\n`
       + 'The transcript is a header, then lines "[MM:SS.mmm] S0: text" in video time. Read the header and pass on '
       + 'what it says. Speakers are numbered by the model, not named, and the numbers hold only within one '
       + 'transcript, and one person can get two: name them only from what is said (a host introducing a guest) or '

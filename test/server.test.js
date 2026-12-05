@@ -58,6 +58,8 @@ test('the usage rules are short, and each tool carries its own guidance', async 
   assert.match(describe('transcribe'), /marks no doubt/);
   assert.match(describe('transcribe'), /one person can get two/);
   assert.match(describe('transcribe'), /written as its sound/);
+  assert.match(describe('transcribe'), /only its audio track/);
+  assert.doesNotMatch(describe('transcribe'), /whole video to this computer/);
   await client.close();
 });
 
