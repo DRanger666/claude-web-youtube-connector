@@ -40,7 +40,10 @@ function releaseSlot() {
 // includes it. The service log gets one line when the job ends, since the
 // caller may be gone.
 export function startJob(request, label) {
-  const job = { video: videoId(request.video), label, state: 'running', since: now(), path: null };
+  // What a first request on the video downloads before the answer is named:
+  // a transcript only the audio track, a question or stills the whole video.
+  const media = request.speech || request.transcriptMode ? 'audio' : 'video';
+  const job = { video: videoId(request.video), label, state: 'running', since: now(), path: null, media };
   jobs.push(job);
   if (jobs.length > KEPT_JOBS) jobs.shift();
   let named;
@@ -80,7 +83,7 @@ const fileName = (path) => path.split('/').at(-1);
 export function jobsFor(video) {
   return jobs.filter((job) => job.video === video).map((job) => {
     const answer = job.path ? `; answer ${fileName(job.path)}`
-      : job.state === 'running' ? '; getting the media first, no answer name yet' : '';
+      : job.state === 'running' ? `; getting the ${job.media} first, no answer name yet` : '';
     // The whole error: a refused download lists the kept videos to choose from.
     const error = job.error ? `: ${job.error.slice(0, 2000).replaceAll('\n', '\n    ')}` : '';
     return `  ${job.label}  ${job.state} since ${job.since}${answer}${error}`;

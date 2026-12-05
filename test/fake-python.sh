@@ -46,6 +46,8 @@ case $1 in
     folder="$YOUTUBE_STORE/video_data/yt-$id/gemini"
     mkdir -p "$folder"
     answer="$folder/speech_$$.md"
+    # A note "late": 4 seconds pass before the answer is named, as a download does.
+    [ "$note" = late ] && sleep 4
     echo "answer: $answer" >&2
     echo "attempt 1: 200 in 0.1s" >&2
     if [ "$note" = fail ]; then echo "request fake failed;$settings" >&2; echo "Fake transcription failure" >&2; exit 1; fi

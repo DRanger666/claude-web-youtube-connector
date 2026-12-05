@@ -114,8 +114,12 @@ async function runGemini(request, label, saveAs, overwrite, wait) {
     // the name when the media are kept, and the call never waits for more.
     const path = await Promise.race([answer, done.then(() => null, () => null), sleep(NAME_WAIT_MS, undefined)]);
     if (path === undefined) {
-      return `Started; it is getting the video's media first (a first request on a video downloads them), so the answer `
-        + `has no name yet; ${where}`;
+      const getting = job.media === 'audio'
+        ? 'it is getting the video\'s audio first (a first transcript of a video downloads its audio track, about 1 MB a '
+          + 'minute, never the video)'
+        : 'it is getting the video first (a first question or stills request on a video downloads the whole video, '
+          + 'which takes minutes on a long one)';
+      return `Started; ${getting}, so the answer has no name yet; ${where}`;
     }
     if (path === null) await done; // it ended at once without naming one: report how
     return `Started; ${named(path)}; ${where}`;
