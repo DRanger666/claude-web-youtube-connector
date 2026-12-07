@@ -22,7 +22,10 @@ case $1 in
     case $command in
       list) echo "DStYkSO4Cc0  'A talk'; 1 answer; media 339 MB (audio 38 MB, video 301 MB); last used 2026-11-30 10:00"
             echo "1 video; kept media 339 MB of the 5 GB limit, in $YOUTUBE_STORE" ;;
-      read) cat "$YOUTUBE_STORE/video_data/yt-$3/material/$4" || exit 1 ;;
+      read) shift; span=""
+            while [ "$1" != -- ]; do span="$span $1"; shift; done
+            [ -n "$span" ] && echo "span$span"
+            cat "$YOUTUBE_STORE/video_data/yt-$2/material/$3" || exit 1 ;;
       copy) overwrite=no
             [ "$2" = --overwrite ] && { overwrite=yes; shift; }
             source="$YOUTUBE_STORE/video_data/yt-$3/material/$4"

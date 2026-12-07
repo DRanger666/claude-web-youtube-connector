@@ -249,7 +249,7 @@ export function createServer() {
       + 'On four hard Bengali and Hindi videos it was about as good as YouTube\'s automatic captions, failing '
       + 'differently. It writes fillers, and in '
       + 'mixed speech often each language in its own script. Every word\'s times are kept in NAME.reply.json, which '
-      + 'read_material reads, for finding the second a word was said. Use the gemini tool\'s transcript instead when '
+      + 'read_material reads by span, for finding the second a word was said. Use the gemini tool\'s transcript instead when '
       + 'the user asks, or for a stretch where knowing which words were unclear matters.',
     inputSchema: {
       video,
@@ -324,10 +324,19 @@ export function createServer() {
     description: 'Read one saved answer of a video, Gemini\'s, the speech-to-text model\'s or kept captions, by the '
       + 'name video_material shows; or its record (NAME.record.json), which holds the request\'s settings and, for a '
       + 'Gemini answer, Gemini\'s summary of its thinking; or, for a transcript or kept captions, the service\'s whole '
-      + 'reply (NAME.reply.json): every word\'s times for a transcript, the caption events for captions.',
-    inputSchema: { video, name: answerName },
+      + 'reply (NAME.reply.json): every word\'s times for a transcript, the caption events for captions. With start '
+      + 'and/or end, only the part of a timed answer or reply in that span: a transcript\'s or captions\' lines, a '
+      + 'Gemini transcript\'s segments, a reply\'s words or caption events. Read a long transcript, and any reply, by '
+      + 'span. To find when a word was said, find the passage in the timed transcript, then read the reply\'s words '
+      + 'for those few seconds. Questions, stills and records have no times and are read whole.',
+    inputSchema: {
+      video,
+      name: answerName,
+      start: seconds('Only the part from').optional(),
+      end: seconds('Only the part up to').optional(),
+    },
     annotations: { readOnlyHint: true },
-  }, ({ video, name }) => textResult('read_material', () => readMaterial(video, name)));
+  }, ({ video, name, start, end }) => textResult('read_material', () => readMaterial(video, name, start, end)));
 
   server.registerTool('delete_video_media', {
     description: 'Delete a video\'s kept media, only when the user agrees: offer it when they are done with the video, '

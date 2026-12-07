@@ -158,6 +158,10 @@ test('transcribe runs the speech-to-text script on the whole video unless a span
   const name = whole.match(/speech_\d+\.md/)[0];
   assert.equal(await call('read_material', { video: 'DStYkSO4Cc0', name: `${name}.reply.json` }),
     '{"words": [{"word": "words", "start": 0.04}]}');
+  // A span goes to the store script, which cuts it.
+  assert.equal(await call('read_material', { video: 'DStYkSO4Cc0', name: `${name}.reply.json`, start: 0, end: 5 }),
+    'span --start 0 --end 5\n{"words": [{"word": "words", "start": 0.04}]}');
+  assert.equal(await call('read_material', { video: 'DStYkSO4Cc0', name, start: 60 }), `span --start 60\n[00:00.040] S0: words`);
   const part = await call('transcribe', { video: 'DStYkSO4Cc0', start: 60, end: 120, note: 'why', repeat: true });
   assert.match(part, /request fake ok; --caller connector --start 60 --end 120 --repeat --note why$/);
   assert.match(await material(), /DStYkSO4Cc0 speech 60-120s  ok since \S+; answer speech_\d+\.md/);

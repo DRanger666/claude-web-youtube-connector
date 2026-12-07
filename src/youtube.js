@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 // Python scripts are found from the working folder.
 export const SKILL_DIR = resolve(process.env.SKILL_DIR ?? join(homedir(), '.claude/skills/work-with-youtube'));
 // The oldest skill commit this connector works with.
-const SKILL_COMMIT = '2025498';
+const SKILL_COMMIT = '6328793';
 const update = `update it (commit ${SKILL_COMMIT} or later) and reinstall it`;
 const VIDEO_SCRIPT = join(SKILL_DIR, 'scripts/youtube_video.mjs');
 // Everything about YouTube comes from the skill's youtube_video.mjs: reading
@@ -131,9 +131,15 @@ function runStore(args) {
 
 export const storedVideos = () => runStore(['list']);
 export const videoMaterial = (video) => runStore(['show', '--', videoId(video)]);
-export async function readMaterial(video, name) {
-  const text = await runStore(['read', '--', videoId(video), name]);
-  if (text.length > MAX_READ_CHARS) throw new Error(`${name} has ${text.length} characters, more than ${MAX_READ_CHARS} can be read at once`);
+// With start and/or end (seconds in the video), only the part of a timed
+// answer or reply in that span, which the store script cuts.
+export async function readMaterial(video, name, start, end) {
+  const span = [...(start === undefined ? [] : ['--start', String(start)]), ...(end === undefined ? [] : ['--end', String(end)])];
+  const text = await runStore(['read', ...span, '--', videoId(video), name]);
+  if (text.length > MAX_READ_CHARS) {
+    throw new Error(`${name} has ${text.length} characters${span.length ? ' in that span' : ''}, more than `
+      + `${MAX_READ_CHARS} can be read at once; read a ${span.length ? 'shorter ' : ''}span of it with start and end`);
+  }
   return text;
 }
 export const deleteVideoMedia = (video, videoOnly) => runStore(['delete', ...(videoOnly ? ['--video-only'] : []), '--', videoId(video)]);
@@ -182,4 +188,9 @@ export async function checkGeminiScript() {
     execFile(python(), [STORE_SCRIPT, '--help'], { timeout: 30_000 }, (error, stdout, stderr) => resolve(`${stdout}${stderr}`));
   });
   if (!help.includes('{list,brief,show,read,copy,delete,delete-answer}')) throw outdated(STORE_SCRIPT, help);
+  // read takes a span (--start, --end), which read_material passes.
+  const readHelp = await new Promise((resolve) => {
+    execFile(python(), [STORE_SCRIPT, 'read', '--help'], { timeout: 30_000 }, (error, stdout, stderr) => resolve(`${stdout}${stderr}`));
+  });
+  if (!readHelp.includes('--start') || !readHelp.includes('--end')) throw outdated(STORE_SCRIPT, readHelp);
 }

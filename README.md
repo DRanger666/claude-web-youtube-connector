@@ -30,7 +30,7 @@ and Claude on the web behave the same way, and a fix to the skill reaches both.
 | `gemini_stills` | A question about still frames at the times Claude gives, at the video's full resolution, for text and other detail; saved like `gemini` |
 | `stored_videos` | The videos in the store: title, saved answers, kept media and their size, last use |
 | `video_material` | One video's saved answers (span, settings, date, state, and how each finished request ended) and kept media, and this server's requests for it |
-| `read_material` | One saved answer, or its record |
+| `read_material` | One saved answer, its record, or its reply (a transcript's every word's times, the caption events); with `start`/`end`, only the part of a timed one in that span |
 | `delete_video_media` | Delete a video's kept media, or only its video stream; its answers stay |
 | `delete_answer` | Delete one saved answer and its record, when the user asks |
 | `copy_answer` | Copy one saved answer (a Gemini answer, a transcript or kept captions) to a file in the saved-files folder, when the user asks; copied on this computer, not through the chat |
@@ -184,7 +184,7 @@ together from what the results report.
 
 ## Requirements
 
-- The `work-with-youtube` skill, commit `2025498` or later, installed by
+- The `work-with-youtube` skill, commit `6328793` or later, installed by
   following its README, with everything listed in the Requirements section of
   its [`SKILL.md`](https://github.com/DRanger666/claude-code-youtube-skill/blob/main/SKILL.md#requirements)
   (Linux, its programs, the OpenRouter key, network), except the YouTube Data
