@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 // Python scripts are found from the working folder.
 export const SKILL_DIR = resolve(process.env.SKILL_DIR ?? join(homedir(), '.claude/skills/work-with-youtube'));
 // The oldest skill commit this connector works with.
-const SKILL_COMMIT = 'd010d54';
+const SKILL_COMMIT = '32e3212';
 const update = `update it (commit ${SKILL_COMMIT} or later) and reinstall it`;
 const VIDEO_SCRIPT = join(SKILL_DIR, 'scripts/youtube_video.mjs');
 // Everything about YouTube comes from the skill's youtube_video.mjs: reading
@@ -67,12 +67,12 @@ export const GEMINI_SETTINGS = ['model', 'thinking_level', 'max_output_tokens', 
 const python = () => process.env.PYTHON ?? 'python3';
 
 // A clip is start and end; stills are a list of times instead. The script
-// saves the answer in the store in any case; output is a copy for the user.
-function geminiArgs({ video, start, end, stills, prompt, transcriptMode, output, allowOverMediaLimit, repeat, ...settings }) {
+// saves the answer in the store, the one place it is kept; copyAnswer gives
+// the user a copy of it.
+function geminiArgs({ video, start, end, stills, prompt, transcriptMode, allowOverMediaLimit, repeat, ...settings }) {
   const args = [GEMINI_SCRIPT, '--video-url', videoId(video), '--caller', 'connector'];
   args.push(...(stills ? ['--stills', stills.join(',')] : ['--start', String(start), '--end', String(end)]));
   args.push(...(transcriptMode ? ['--transcript'] : ['--prompt', prompt]));
-  if (output) args.push('--output', output);
   if (allowOverMediaLimit) args.push('--allow-over-media-limit');
   if (repeat) args.push('--repeat');
   for (const name of GEMINI_SETTINGS) {
@@ -82,11 +82,10 @@ function geminiArgs({ video, start, end, stills, prompt, transcriptMode, output,
 }
 
 // A speech-to-text transcript: the whole video unless start or end is given.
-function transcribeArgs({ video, start, end, output, allowOverMediaLimit, repeat, note }) {
+function transcribeArgs({ video, start, end, allowOverMediaLimit, repeat, note }) {
   const args = [TRANSCRIBE_SCRIPT, '--video-url', videoId(video), '--caller', 'connector'];
   if (start !== undefined) args.push('--start', String(start));
   if (end !== undefined) args.push('--end', String(end));
-  if (output) args.push('--output', output);
   if (allowOverMediaLimit) args.push('--allow-over-media-limit');
   if (repeat) args.push('--repeat');
   if (note !== undefined) args.push('--note', note);
@@ -139,6 +138,11 @@ export async function readMaterial(video, name) {
 }
 export const deleteVideoMedia = (video, videoOnly) => runStore(['delete', ...(videoOnly ? ['--video-only'] : []), '--', videoId(video)]);
 export const deleteAnswer = (video, name) => runStore(['delete-answer', '--', videoId(video), name]);
+// A copy of a saved answer in a file outside the store, for the user; the
+// store keeps its own. The file is copied on this computer, not passed
+// through the chat.
+export const copyAnswer = (video, name, destination, overwrite) => runStore(
+  ['copy', ...(overwrite ? ['--overwrite'] : []), '--', videoId(video), name, destination]);
 
 const outdated = (script, said) => new Error(`The installed work-with-youtube skill does not accept the arguments `
   + `this connector sends; ${update}. ${script} said: `
@@ -152,7 +156,7 @@ const outdated = (script, said) => new Error(`The installed work-with-youtube sk
 // before reading the key, downloading, calling Gemini or writing a record. Any
 // other answer means the installed skill and this connector disagree.
 export async function checkGeminiScript() {
-  const setting = { video: 'DStYkSO4Cc0', output: '/dev/null', model: 'gemini-check', thinking_level: 'medium',
+  const setting = { video: 'DStYkSO4Cc0', model: 'gemini-check', thinking_level: 'medium',
     max_output_tokens: 1, note: 'startup check', allowOverMediaLimit: true, repeat: true };
   const clip = { start: 1, end: 0 };
   const checks = [
@@ -167,7 +171,7 @@ export async function checkGeminiScript() {
     });
     if (!stderr.includes(refusal)) throw outdated(GEMINI_SCRIPT, stderr);
   }
-  const speech = { video: 'DStYkSO4Cc0', start: 1, end: 0, output: '/dev/null', allowOverMediaLimit: true, repeat: true,
+  const speech = { video: 'DStYkSO4Cc0', start: 1, end: 0, allowOverMediaLimit: true, repeat: true,
     note: 'startup check' };
   const said = await new Promise((resolve) => {
     execFile(python(), transcribeArgs(speech), { timeout: 30_000 }, (error, stdout, stderr) => resolve(String(stderr)));
@@ -177,5 +181,5 @@ export async function checkGeminiScript() {
   const help = await new Promise((resolve) => {
     execFile(python(), [STORE_SCRIPT, '--help'], { timeout: 30_000 }, (error, stdout, stderr) => resolve(`${stdout}${stderr}`));
   });
-  if (!help.includes('{list,brief,show,read,delete,delete-answer}')) throw outdated(STORE_SCRIPT, help);
+  if (!help.includes('{list,brief,show,read,copy,delete,delete-answer}')) throw outdated(STORE_SCRIPT, help);
 }

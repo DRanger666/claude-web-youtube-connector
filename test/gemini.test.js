@@ -51,14 +51,25 @@ test('a quick answer is returned, saved in the store and named', async () => {
     + String.raw`  DStYkSO4Cc0 question 0-60s  ok since \S+; answer ${name}`));
 });
 
-test('a slow answer returns its name in time, lands in the store later, and is copied to save_as', async () => {
-  const text = await gemini('2 ok', { save_as: 'Hegel/slow.md' });
+test('a slow answer returns its name in time and lands in the store later', async () => {
+  const text = await gemini('2 ok');
   assert.match(text, new RegExp(String.raw`^Still running after 1 seconds; the answer will be saved in the store as `
     + String.raw`${NAME}; video_material for DStYkSO4Cc0 shows its state and, once it has ended, its finish reason, tokens and cost; read_material then reads it$`));
+  const name = text.match(new RegExp(NAME))[0];
   await sleep(1500);
-  assert.equal(await readFile(saved('Hegel/slow.md'), 'utf8'), 'Answer for: 2 ok\n');
-  assert.match(await gemini('0 ok', { save_as: 'Hegel/slow.md' }), /^Hegel\/slow\.md already exists; set overwrite/);
-  assert.match(await gemini('0 ok', { save_as: 'Hegel/slow.md', overwrite: true }), /copied to Hegel\/slow\.md in /);
+  assert.equal(await call('read_material', { video: 'DStYkSO4Cc0', name }), 'Answer for: 2 ok');
+});
+
+test('copy_answer copies a saved answer to the user\'s files, never over a file unless asked', async () => {
+  const name = (await gemini('0 ok copied')).match(new RegExp(NAME))[0];
+  const copy = (args) => call('copy_answer', { video: 'DStYkSO4Cc0', name, ...args });
+  assert.equal(await copy({ save_as: 'Hegel/kept.md' }), `Copied ${name} to Hegel/kept.md in ${process.env.FILES_DIR}`);
+  assert.equal(await readFile(saved('Hegel/kept.md'), 'utf8'), 'Answer for: 0 ok copied\n');
+  assert.equal(await copy({ save_as: 'Hegel/kept.md' }), 'Hegel/kept.md already exists; set overwrite to true to replace it');
+  assert.match(await copy({ save_as: 'Hegel/kept.md', overwrite: true }), /^Copied /);
+  assert.match(await copy({ save_as: '../escape.md' }), /outside the saved-files folder/);
+  assert.match(await call('copy_answer', { video: 'DStYkSO4Cc0', name: 'question_0.md', save_as: 'x.md' }),
+    /has no answer named question_0\.md/);
 });
 
 test('with wait false a first request returns at once, before its download names the answer', async () => {
@@ -143,10 +154,8 @@ test('without waiting, several requests start at once, three run at a time, and 
 test('transcribe runs the speech-to-text script on the whole video unless a span is given', async () => {
   const whole = await call('transcribe', { video: 'DStYkSO4Cc0' });
   assert.match(whole, /^\[00:00\.040\] S0: words\nSaved in the store as speech_\d+\.md\nrequest fake ok; --caller connector$/);
-  const part = await call('transcribe', { video: 'DStYkSO4Cc0', start: 60, end: 120, note: 'why', repeat: true,
-    save_as: 'Hegel/speech.md' });
+  const part = await call('transcribe', { video: 'DStYkSO4Cc0', start: 60, end: 120, note: 'why', repeat: true });
   assert.match(part, /request fake ok; --caller connector --start 60 --end 120 --repeat --note why$/);
-  assert.equal(await readFile(saved('Hegel/speech.md'), 'utf8'), '[00:00.040] S0: words\n');
   assert.match(await material(), /DStYkSO4Cc0 speech 60-120s  ok since \S+; answer speech_\d+\.md/);
   const failed = await client.callTool({ name: 'transcribe', arguments: { video: 'DStYkSO4Cc0', note: 'fail' } });
   assert.ok(failed.isError);

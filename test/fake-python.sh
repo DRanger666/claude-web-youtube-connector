@@ -2,9 +2,13 @@
 # Stands in for "python3 SCRIPT ..." in tests, for both of the skill's scripts.
 #
 # store.py: "list" prints one video; "read -- ID NAME" prints an answer from
-# the test store; "show" lists the test store's answers for a video; "delete"
-# and "delete-answer" print the arguments they got, or fail for any video but
-# DStYkSO4Cc0, as the script does for one with nothing kept.
+# the test store; "copy [--overwrite] -- ID NAME FILE" copies one, refusing an
+# existing FILE without --overwrite; "show" lists the test store's answers for
+# a video; "delete" and "delete-answer" print the arguments they got, or fail
+# for any video but DStYkSO4Cc0, as the script does for one with nothing kept.
+#
+# Like the skill's scripts since --output was removed, the request scripts
+# refuse it.
 #
 # gemini_video.py: names the answer's file in the test store first, as the
 # script does; then the prompt says what to do: "SECONDS ok" saves an answer
@@ -19,6 +23,12 @@ case $1 in
       list) echo "DStYkSO4Cc0  'A talk'; 1 answer; media 339 MB (audio 38 MB, video 301 MB); last used 2026-11-30 10:00"
             echo "1 video; kept media 339 MB of the 5 GB limit, in $YOUTUBE_STORE" ;;
       read) cat "$YOUTUBE_STORE/video_data/yt-$3/material/$4" || exit 1 ;;
+      copy) overwrite=no
+            [ "$2" = --overwrite ] && { overwrite=yes; shift; }
+            source="$YOUTUBE_STORE/video_data/yt-$3/material/$4"
+            [ -f "$source" ] || { echo "$3 has no answer named $4" >&2; exit 1; }
+            [ -e "$5" ] && [ $overwrite = no ] && { echo "$5 already exists; give --overwrite to replace it" >&2; exit 1; }
+            mkdir -p "$(dirname "$5")"; cp "$source" "$5"; echo "Copied $4 of $3 to $5" ;;
       show) echo "$3  'A talk'"; ls "$YOUTUBE_STORE/video_data/yt-$3/material" 2>/dev/null ;;
       delete|delete-answer)
          case " $* " in
@@ -37,7 +47,7 @@ case $1 in
     while [ $# -gt 0 ]; do
       case $1 in
         --video-url) id=$2; shift ;;
-        --output) output=$2; shift ;;
+        --output) echo "transcribe.py: error: unrecognized arguments: --output" >&2; exit 2 ;;
         --allow-over-media-limit|--repeat) settings="$settings $1" ;;
         --caller|--start|--end|--note) settings="$settings $1 $2"; [ "$1" = --note ] && note=$2; shift ;;
       esac
@@ -53,7 +63,7 @@ case $1 in
     if [ "$note" = fail ]; then echo "request fake failed;$settings" >&2; echo "Fake transcription failure" >&2; exit 1; fi
     printf '[00:00.040] S0: words\n' > "$answer"
     echo "request fake ok;$settings" >&2
-    if [ -n "$output" ]; then mkdir -p "$(dirname "$output")"; cp "$answer" "$output"; echo "$output"; else cat "$answer"; fi
+    cat "$answer"
     exit 0 ;;
 esac
 shift
@@ -61,7 +71,7 @@ settings=""
 while [ $# -gt 0 ]; do
   case $1 in
     --video-url) id=${2##*=}; shift ;;
-    --output) output=$2; shift ;;
+    --output) echo "gemini_video.py: error: unrecognized arguments: --output" >&2; exit 2 ;;
     --prompt) prompt=$2; shift ;;
     --allow-over-media-limit|--repeat) settings="$settings $1" ;;
     --caller|--model|--thinking-level|--max-output-tokens|--note|--stills|--detail|--start|--end) settings="$settings $1 $2"; shift ;;
@@ -84,4 +94,4 @@ case $2 in
 esac
 printf 'Answer for: %s\n' "$prompt" > "$answer"
 echo "request fake ok;$settings" >&2
-if [ -n "$output" ]; then mkdir -p "$(dirname "$output")"; cp "$answer" "$output"; echo "$output"; else cat "$answer"; fi
+cat "$answer"

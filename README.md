@@ -24,7 +24,7 @@ and Claude on the web behave the same way, and a fix to the skill reaches both.
 | Tool | What it does |
 |---|---|
 | `video_info` | Title, channel, length, which spoken-language captions exist, and in one line what the store has saved for the video (the skill's `store.py brief`); Claude is asked to call it once when a video first comes up in a chat |
-| `captions` | Spoken-language captions as timestamped paragraphs, for the whole video or a time range; never machine-translated |
+| `captions` | Spoken-language captions as timestamped paragraphs, for the whole video or a time range; never machine-translated. The first read keeps the whole track in the store, and later reads come from there without asking YouTube |
 | `gemini` | A question, or a transcript, about one clip of a video, sent as 360p video with its sound (or the sound only, for a transcript); the answer is always saved in the store |
 | `transcribe` | A speech-to-text transcript of a video's sound by Microsoft's MAI-Transcribe 2.5, the whole video in one request unless a span is given: lines with video time and a speaker number; no doubt marks, which the tool's description tells Claude; saved in the store like `gemini`'s answers |
 | `gemini_stills` | A question about still frames at the times Claude gives, at the video's full resolution, for text and other detail; saved like `gemini` |
@@ -33,6 +33,7 @@ and Claude on the web behave the same way, and a fix to the skill reaches both.
 | `read_material` | One saved answer, or its record |
 | `delete_video_media` | Delete a video's kept media, or only its video stream; its answers stay |
 | `delete_answer` | Delete one saved answer and its record, when the user asks |
+| `copy_answer` | Copy one saved answer (a Gemini answer, a transcript or kept captions) to a file in the saved-files folder, when the user asks; copied on this computer, not through the chat |
 | `list_files` | The files in the saved-files folder |
 | `read_file` | One saved file |
 | `save_file` | Text from the chat, such as notes or a summary, saved to a file |
@@ -67,11 +68,14 @@ never passed.
 
 ## The saved-files folder
 
-`captions`, `transcribe`, `gemini` and `gemini_stills` also take `save_as`, a path inside the
-saved-files folder, `~/YouTube_from_Claude`, for files the user wants to keep
-there; for `transcribe` and the Gemini tools it is a copy, since the store
-keeps every answer.
-`save_file`, `list_files` and `read_file` work in the same folder. Paths are
+The saved-files folder, `~/YouTube_from_Claude`, holds what the user chose to
+keep. Everything a request gives, captions included, is kept once, in the
+store; `copy_answer` copies a saved answer into the folder when the user asks
+(the skill's `store.py copy`), and `save_file` writes Claude's own notes or
+summaries. Until 2026-12-07 the request tools took `save_as`, which wrote a
+second copy when the request was sent, before anyone had read the answer, and
+which the store knew nothing about; it was removed for that.
+`list_files` and `read_file` work in the same folder. Paths are
 relative to it, paths that leave it are refused, and an existing file is
 replaced only when Claude sets `overwrite`.
 
@@ -177,7 +181,7 @@ together from what the results report.
 
 ## Requirements
 
-- The `work-with-youtube` skill, commit `d010d54` or later, installed by
+- The `work-with-youtube` skill, commit `32e3212` or later, installed by
   following its README, with everything listed in the Requirements section of
   its [`SKILL.md`](https://github.com/DRanger666/claude-code-youtube-skill/blob/main/SKILL.md#requirements)
   (Linux, its programs, the OpenRouter key, network), except the YouTube Data

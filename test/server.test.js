@@ -34,7 +34,7 @@ test('lists exactly the YouTube tools and sends the usage rules', async () => {
   const client = await connect();
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((tool) => tool.name).sort(),
-    ['captions', 'delete_answer', 'delete_video_media', 'gemini', 'gemini_stills', 'list_files', 'read_file',
+    ['captions', 'copy_answer', 'delete_answer', 'delete_video_media', 'gemini', 'gemini_stills', 'list_files', 'read_file',
       'read_material', 'save_file', 'stored_videos', 'transcribe', 'video_info', 'video_material']);
   assert.match(client.getInstructions(), /captions first\. For speech in a video without usable\ncaptions, use transcribe/);
   await client.close();
@@ -57,7 +57,12 @@ test('the usage rules are short, and each tool carries its own guidance', async 
     assert.doesNotMatch(describe(name), /saved Gemini answer/);
     assert.match(describe(name), /speech-to-text/);
   }
-  assert.match(describe('video_material'), /transcript_, question_ and stills_ are Gemini's, speech_ is the speech-to-text model's/);
+  assert.match(describe('video_material'), /transcript_, question_ and stills_ are Gemini's, speech_ is the speech-to-text model's, captions_ is YouTube's/);
+  assert.match(describe('captions'), /keeps the whole track in the store/);
+  // One copy of every answer, in the store: no request tool writes a second one.
+  for (const tool of tools) {
+    if (tool.name !== 'copy_answer') assert.ok(!('save_as' in tool.inputSchema.properties), `${tool.name} takes save_as`);
+  }
   assert.match(describe('captions'), /translate them yourself/);
   assert.match(describe('transcribe'), /numbered by the model, not named/);
   assert.match(describe('transcribe'), /marks no doubt/);
@@ -85,8 +90,8 @@ test('tool errors come back as results Claude can read, not as failures', async 
 
   const long = 'x'.repeat(500);
   console.log = (line) => logged.push(line);
-  await client.callTool({ name: 'captions', arguments: { video: long, save_as: 'kept.md' } }).finally(() => { console.log = log; });
-  assert.ok(logged.includes(`tools/call captions {"video":"${'x'.repeat(80)}...","save_as":"kept.md"}`), logged.join('\n'));
+  await client.callTool({ name: 'captions', arguments: { video: long, start: 5 } }).finally(() => { console.log = log; });
+  assert.ok(logged.includes(`tools/call captions {"video":"${'x'.repeat(80)}...","start":5}`), logged.join('\n'));
   await client.close();
 });
 
@@ -98,8 +103,6 @@ test('files saved through the tools stay in the folder and are not replaced by a
   assert.match((await save({ path: '../escape.md', content: 'x' })).content[0].text, /outside the saved-files folder/);
   const read = await client.callTool({ name: 'read_file', arguments: { path: 'Hegel/notes.md' } });
   assert.equal(read.content[0].text, 'kept');
-  const gemini = await client.callTool({ name: 'gemini', arguments: { video: 'DStYkSO4Cc0', start: 0, end: 10, prompt: 'x', save_as: 'Hegel/notes.md' } });
-  assert.match(gemini.content[0].text, /already exists/);
   await client.close();
 });
 

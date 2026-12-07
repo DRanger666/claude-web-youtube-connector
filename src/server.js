@@ -12,8 +12,8 @@ import { PassphraseProvider } from './auth.js';
 import { FILES_DIR, insidePath, listFiles, readText, writeText } from './files.js';
 import { MAX_RUNNING, fileName, jobsFor, startJob } from './gemini.js';
 import {
-  checkGeminiScript, deleteAnswer, deleteVideoMedia, describeVideo, readMaterial, storedVideos, transcript, videoId,
-  videoMaterial,
+  checkGeminiScript, copyAnswer, deleteAnswer, deleteVideoMedia, describeVideo, readMaterial, storedVideos, transcript,
+  videoId, videoMaterial,
 } from './youtube.js';
 
 const HOST = '127.0.0.1';
@@ -58,11 +58,12 @@ board, on-screen text, what happens on screen).
   Cite captions with their timestamped links, and say when only part of a
   video was processed.
 - Delete kept media or saved answers only when the user asks or agrees.
-- Save only what the user wants to keep, to the user's files folder:
+- Everything a request gives (captions too) is kept in the store, once. Put
+  files in the user's folder only when they ask: copy_answer copies a saved
+  answer there, save_file writes your own notes. The folder:
   ${FILES_DIR}`;
 
 const video = z.string().describe('YouTube URL or 11-character video ID');
-const saveAs = z.string().optional().describe(`Save the result to this path inside ${FILES_DIR}, for example Hegel/sec_75-76.md; folders are created as needed`);
 const answerName = z.string().describe('The answer\'s name as video_material shows it, or that name followed by .record.json for its record');
 const overwrite = z.boolean().optional().describe('Replace the file if it already exists');
 const seconds = (what) => z.number().int().min(0).describe(`${what}, in seconds from the start of the video`);
@@ -70,10 +71,8 @@ const seconds = (what) => z.number().int().min(0).describe(`${what}, in seconds 
 const short = (text) => (text.length > 300 ? `${text.slice(0, 300)}...` : text);
 
 // Settings every Gemini tool takes, and how a request runs: as a job that
-// always writes its result to a file, waited for up to WAIT_SECONDS.
+// always writes its result to the store, waited for up to WAIT_SECONDS.
 const geminiSettings = {
-  save_as: saveAs,
-  overwrite,
   wait: z.boolean().optional().describe(`Wait up to ${WAIT_SECONDS} seconds for the answer (the default); a slower request `
     + 'keeps running, and the call returns its name. Set to false to start the request and return at once: for several '
     + 'requests at once, or for the first request on a video that video_info shows is long. Then check video_material '
@@ -94,19 +93,16 @@ const geminiSettings = {
     .describe('Send even if an identical request is running, for a second, independent answer; unset, the request waits for that one and returns its answer'),
 };
 
-// The answer is saved in the store in any case; save_as is a copy for the user.
-// How long a call with wait set to false waits for the answer's name.
+// The answer is kept in the store, its one copy; copy_answer gives the user
+// one. How long a call with wait set to false waits for the answer's name.
 const NAME_WAIT_MS = 2000;
 
-async function runGemini(request, label, saveAs, overwrite, wait) {
-  const output = saveAs === undefined ? undefined : insidePath(saveAs);
-  if (output && existsSync(output) && !overwrite) throw new Error(`${saveAs} already exists; set overwrite to true to replace it`);
+async function runGemini(request, label, wait) {
   const { allow_over_media_limit: allowOverMediaLimit, repeat, ...rest } = request;
-  const { job, answer, done } = startJob({ ...rest, allowOverMediaLimit, repeat, output }, label);
+  const { job, answer, done } = startJob({ ...rest, allowOverMediaLimit, repeat }, label);
   const id = videoId(request.video);
   const where = `video_material for ${id} shows its state and, once it has ended, its finish reason, tokens and cost; read_material then reads it`;
   const named = (path) => `the answer will be saved in the store as ${fileName(path)}`;
-  const copy = output ? ` and copied to ${saveAs} in ${FILES_DIR}` : '';
   if (wait === false) {
     if (job.state === 'queued') return `Queued behind ${MAX_RUNNING} running requests; ${where}`;
     // The script names the answer only once its media are ready, after a
@@ -129,7 +125,7 @@ async function runGemini(request, label, saveAs, overwrite, wait) {
     return `Still ${job.state} after ${WAIT_SECONDS} seconds; ${job.path ? `${named(job.path)}; ` : ''}${where}`;
   }
   const text = (await readFile(job.path, 'utf8')).trimEnd();
-  return `${text}\nSaved in the store as ${fileName(job.path)}${copy}\n${summary}`;
+  return `${text}\nSaved in the store as ${fileName(job.path)}\n${summary}`;
 }
 
 // Said in both Gemini tools' descriptions.
@@ -139,7 +135,7 @@ const downloadNote = 'The first question or stills request on a video downloads 
 const audioNote = 'The first request on a video downloads only its audio track to this computer (about 1 MB a minute), '
   + 'never the video.';
 const savedNote = 'Every answer is saved in the store, where video_material lists it, and returned if it arrives in time; '
-  + 'save_as also copies it to the user\'s files.';
+  + 'copy_answer copies it to the user\'s files when they ask.';
 
 // How to ask for a transcript and how to judge one. Gemini is asked because
 // captions are missing or poor, so Claude is the only check on its words.
@@ -189,8 +185,8 @@ export function createServer() {
 
   server.registerTool('video_info', {
     description: 'Title, channel, length, and the language of the spoken-language captions of a YouTube video, and '
-      + 'in its last line what is saved for it on this computer: each saved Gemini answer\'s kind and span, and the '
-      + 'kept media. Call it once when a video first comes up in a chat, before anything else on it, so that a saved '
+      + 'in its last line what is saved for it on this computer: each saved answer\'s kind and span (kept captions '
+      + 'too), and the kept media. Call it once when a video first comes up in a chat, before anything else on it, so that a saved '
       + 'answer can spare a paid Gemini request; there is no need to call it again for the same video.',
     inputSchema: { video },
     annotations: { readOnlyHint: true },
@@ -199,13 +195,12 @@ export function createServer() {
   server.registerTool('captions', {
     description: 'Captions in the language spoken in the video, as timestamped paragraphs with links. '
       + 'Never machine-translated: if the user wants another language, translate them yourself. '
-      + 'Give start and end to read part of a long video. '
-      + 'With save_as the captions go only to the file, and read_file shows them.',
-    inputSchema: { video, start: seconds('Start').optional(), end: seconds('End').optional(), save_as: saveAs, overwrite },
-  }, ({ video, start, end, save_as, overwrite }) => textResult('captions', async () => {
-    const text = await transcript(video, start, end);
-    return save_as ? writeText(save_as, text, overwrite) : text;
-  }));
+      + 'Give start and end to read part of a long video. The first read of a video\'s captions keeps the whole track '
+      + 'in the store (captions_0-ENDs_ID.md), and later reads come from there without asking YouTube; the header says '
+      + 'which. A video without captions keeps nothing. To read kept captions from YouTube again, delete them with '
+      + 'delete_answer first, only if the user wants that.',
+    inputSchema: { video, start: seconds('Start').optional(), end: seconds('End').optional() },
+  }, ({ video, start, end }) => textResult('captions', () => transcript(video, start, end)));
 
   server.registerTool('gemini', {
     description: 'Ask Gemini about a clip of a YouTube video, for what captions cannot give. It sees the clip at 360p '
@@ -223,11 +218,11 @@ export function createServer() {
       ...geminiSettings,
     },
     annotations: { openWorldHint: true },
-  }, ({ video, start, end, prompt, transcript: transcriptMode, save_as, overwrite, wait, ...settings }) => textResult('gemini', async () => {
+  }, ({ video, start, end, prompt, transcript: transcriptMode, wait, ...settings }) => textResult('gemini', async () => {
     if (end <= start) throw new Error('end must be after start');
     if (!transcriptMode && !prompt) throw new Error('Give a prompt, or set transcript to true');
     const label = `${videoId(video)} ${transcriptMode ? 'transcript' : 'question'} ${start}-${end}s`;
-    return runGemini({ video, start, end, prompt, transcriptMode, ...settings }, label, save_as, overwrite, wait);
+    return runGemini({ video, start, end, prompt, transcriptMode, ...settings }, label, wait);
   }));
 
   server.registerTool('transcribe', {
@@ -259,18 +254,16 @@ export function createServer() {
       video,
       start: seconds('Start; unset is the start of the video').optional(),
       end: seconds('End; unset is the end of the video').optional(),
-      save_as: saveAs,
-      overwrite,
       wait: geminiSettings.wait,
       note: z.string().optional().describe('Why this request, kept with its record'),
       allow_over_media_limit: geminiSettings.allow_over_media_limit,
       repeat: z.boolean().optional().describe('Send even if the same transcription is running; unset, that is refused'),
     },
     annotations: { openWorldHint: true },
-  }, ({ video, start, end, save_as, overwrite, wait, ...settings }) => textResult('transcribe', async () => {
+  }, ({ video, start, end, wait, ...settings }) => textResult('transcribe', async () => {
     if (start !== undefined && end !== undefined && end <= start) throw new Error('end must be after start');
     const label = `${videoId(video)} speech ${start ?? 0}-${end ?? 'end'}s`;
-    return runGemini({ video, start, end, speech: true, ...settings }, label, save_as, overwrite, wait);
+    return runGemini({ video, start, end, speech: true, ...settings }, label, wait);
   }));
 
   server.registerTool('gemini_stills', {
@@ -294,10 +287,10 @@ export function createServer() {
       ...geminiSettings,
     },
     annotations: { openWorldHint: true },
-  }, ({ video, times, prompt, save_as, overwrite, wait, ...settings }) => textResult('gemini_stills', async () => {
+  }, ({ video, times, prompt, wait, ...settings }) => textResult('gemini_stills', async () => {
     const span = times.length === 1 ? `${times[0]}s` : `${Math.min(...times)}-${Math.max(...times)}s`;
     const label = `${videoId(video)} stills ${span}`;
-    return runGemini({ video, stills: times, prompt, ...settings }, label, save_as, overwrite, wait);
+    return runGemini({ video, stills: times, prompt, ...settings }, label, wait);
   }));
 
   server.registerTool('stored_videos', {
@@ -308,9 +301,9 @@ export function createServer() {
   }, () => textResult('stored_videos', () => storedVideos()));
 
   server.registerTool('video_material', {
-    description: 'One video\'s saved material: Gemini\'s answers and the speech-to-text transcripts of the transcribe '
-      + 'tool. A name\'s start says which service made it: transcript_, question_ and stills_ are Gemini\'s, speech_ '
-      + 'is the speech-to-text model\'s. Each is listed with its span, settings, date and state and, once its request '
+    description: 'One video\'s saved material: Gemini\'s answers, the speech-to-text transcripts of the transcribe '
+      + 'tool, and its kept captions. A name\'s start says which service made it: transcript_, question_ and stills_ '
+      + 'are Gemini\'s, speech_ is the speech-to-text model\'s, captions_ is YouTube\'s. Each is listed with its span, settings, date and state and, once its request '
       + 'has ended, its time, finish reason, tokens and cost; then the video\'s kept media; and this server\'s requests '
       + 'for it, including queued ones, ones still getting their media, and ones that failed before anything was sent. '
       + 'The states are ok; partial, cut off, so do not rely on it; failed, with only its record; and running. A Gemini '
@@ -326,7 +319,7 @@ export function createServer() {
   }));
 
   server.registerTool('read_material', {
-    description: 'Read one saved answer or transcript of a video, Gemini\'s or the speech-to-text model\'s, by the '
+    description: 'Read one saved answer of a video, Gemini\'s, the speech-to-text model\'s or kept captions, by the '
       + 'name video_material shows, or its record, which holds the request\'s settings and, for a Gemini answer, '
       + 'Gemini\'s summary of its thinking.',
     inputSchema: { video, name: answerName },
@@ -343,11 +336,29 @@ export function createServer() {
   }, ({ video, video_only }) => textResult('delete_video_media', () => deleteVideoMedia(video, video_only)));
 
   server.registerTool('delete_answer', {
-    description: 'Delete one saved answer or transcript of a video, Gemini\'s or the speech-to-text model\'s, with its '
+    description: 'Delete one saved answer of a video, Gemini\'s, the speech-to-text model\'s or kept captions, with its '
       + 'record. Only when the user asks for that one to be deleted.',
     inputSchema: { video, name: z.string().describe('The answer\'s name as video_material shows it') },
     annotations: { destructiveHint: true },
   }, ({ video, name }) => textResult('delete_answer', () => deleteAnswer(video, name)));
+
+  server.registerTool('copy_answer', {
+    description: `Copy one saved answer of a video (a Gemini answer, a transcript or kept captions) to a file in `
+      + `${FILES_DIR} on the user's computer, only when the user asks to keep it there. The copy is made on the `
+      + 'computer, so a long transcript does not pass through the chat; the store keeps its own copy. For part of an '
+      + 'answer, or your own notes, use save_file instead.',
+    inputSchema: {
+      video,
+      name: z.string().describe('The answer\'s name as video_material shows it'),
+      save_as: z.string().describe('Path inside the saved-files folder, for example Hegel/sec_75-76.md; folders are created as needed'),
+      overwrite,
+    },
+  }, ({ video, name, save_as, overwrite }) => textResult('copy_answer', async () => {
+    const destination = insidePath(save_as);
+    if (existsSync(destination) && !overwrite) throw new Error(`${save_as} already exists; set overwrite to true to replace it`);
+    await copyAnswer(video, name, destination, overwrite);
+    return `Copied ${name} to ${save_as} in ${FILES_DIR}`;
+  }));
 
   server.registerTool('list_files', {
     description: `List the files saved in ${FILES_DIR} on the user's computer, or in one folder inside it.`,
