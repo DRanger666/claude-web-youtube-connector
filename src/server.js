@@ -295,7 +295,8 @@ export function createServer() {
 
   server.registerTool('stored_videos', {
     description: 'List the videos in the store on this computer, most recently used first: title, number of saved '
-      + 'Gemini answers, kept media and the disk they use, last use; and the total against the media limit.',
+      + 'answers (Gemini\'s, speech-to-text transcripts and kept captions), kept media and the disk they use, last '
+      + 'use; and the total against the media limit.',
     inputSchema: {},
     annotations: { readOnlyHint: true },
   }, () => textResult('stored_videos', () => storedVideos()));
