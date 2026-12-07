@@ -40,17 +40,19 @@ and Claude on the web behave the same way, and a fix to the skill reaches both.
 
 ## The store
 
-Gemini's answers and the media they are cut from are kept by the skill's
-scripts in its store, `~/YouTube_store` (or `$YOUTUBE_STORE`), shared with
-Claude Code: one folder per video, with every answer, one-off questions
-included, its record beside it, and the video's media. The connector reads and
-deletes there only through the skill's `store.py`, passing video IDs after
-`--`. Media are deleted only when Claude is asked to, answers only when the
-user asks. The layout, and why only media and answers are kept, is in the
-skill's README ("The store").
+The skill's scripts keep everything a request gives in its store,
+`~/YouTube_store` (or `$YOUTUBE_STORE`), shared with Claude Code: one folder
+per video, with every answer (Gemini's, one-off questions included, the
+speech-to-text transcripts, and the video's captions from YouTube), each once
+and with its record beside it, and the video's media. The connector reads,
+copies and deletes there only through the skill's `store.py`, passing video IDs
+after `--`. Media are deleted only when Claude is asked to, answers only when
+the user asks. The layout, and what is kept and why, is in the skill's README
+("The store") and its `scripts/STORE_README.md`.
 
-The skill downloads each video once, whole (720p without sound, plus the audio
-track), the first time a request needs it. Only one download runs at a time,
+The skill downloads each video's media once, the first time a request needs
+them: the audio track alone for a transcript, the 720p video stream (no sound)
+and the audio track for a question or stills. Only one download runs at a time,
 for Claude Code and the connector together. The download runs inside the
 request's job, so a first request on a long video can take minutes (about 2.5
 for 78 minutes); the `wait` setting's description tells Claude to start it with
