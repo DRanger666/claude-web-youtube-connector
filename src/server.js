@@ -64,7 +64,8 @@ board, on-screen text, what happens on screen).
   read_file reads what they put there. ${FILES_DIR}`;
 
 const video = z.string().describe('YouTube URL or 11-character video ID');
-const answerName = z.string().describe('The answer\'s name as video_material shows it, or that name followed by .record.json for its record');
+const answerName = z.string().describe('The answer\'s name as video_material shows it; that name followed by .record.json for its '
+  + 'record, or by .reply.json for the service\'s whole reply (a transcript\'s every word\'s times, or YouTube\'s caption events)');
 const overwrite = z.boolean().optional().describe('Replace the file if it already exists');
 const seconds = (what) => z.number().int().min(0).describe(`${what}, in seconds from the start of the video`);
 
@@ -321,8 +322,9 @@ export function createServer() {
 
   server.registerTool('read_material', {
     description: 'Read one saved answer of a video, Gemini\'s, the speech-to-text model\'s or kept captions, by the '
-      + 'name video_material shows, or its record, which holds the request\'s settings and, for a Gemini answer, '
-      + 'Gemini\'s summary of its thinking.',
+      + 'name video_material shows; or its record (NAME.record.json), which holds the request\'s settings and, for a '
+      + 'Gemini answer, Gemini\'s summary of its thinking; or, for a transcript or kept captions, the service\'s whole '
+      + 'reply (NAME.reply.json): every word\'s times for a transcript, the caption events for captions.',
     inputSchema: { video, name: answerName },
     annotations: { readOnlyHint: true },
   }, ({ video, name }) => textResult('read_material', () => readMaterial(video, name)));

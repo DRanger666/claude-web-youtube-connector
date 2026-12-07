@@ -154,6 +154,10 @@ test('without waiting, several requests start at once, three run at a time, and 
 test('transcribe runs the speech-to-text script on the whole video unless a span is given', async () => {
   const whole = await call('transcribe', { video: 'DStYkSO4Cc0' });
   assert.match(whole, /^\[00:00\.040\] S0: words\nSaved in the store as speech_\d+\.md\nrequest fake ok; --caller connector$/);
+  // Its every word's times, as the description promises, through read_material.
+  const name = whole.match(/speech_\d+\.md/)[0];
+  assert.equal(await call('read_material', { video: 'DStYkSO4Cc0', name: `${name}.reply.json` }),
+    '{"words": [{"word": "words", "start": 0.04}]}');
   const part = await call('transcribe', { video: 'DStYkSO4Cc0', start: 60, end: 120, note: 'why', repeat: true });
   assert.match(part, /request fake ok; --caller connector --start 60 --end 120 --repeat --note why$/);
   assert.match(await material(), /DStYkSO4Cc0 speech 60-120s  ok since \S+; answer speech_\d+\.md/);

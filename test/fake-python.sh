@@ -62,6 +62,7 @@ case $1 in
     echo "attempt 1: 200 in 0.1s" >&2
     if [ "$note" = fail ]; then echo "request fake failed;$settings" >&2; echo "Fake transcription failure" >&2; exit 1; fi
     printf '[00:00.040] S0: words\n' > "$answer"
+    printf '{"words": [{"word": "words", "start": 0.04}]}' > "$answer.reply.json"
     echo "request fake ok;$settings" >&2
     cat "$answer"
     exit 0 ;;
