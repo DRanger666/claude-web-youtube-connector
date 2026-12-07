@@ -12,7 +12,6 @@ export async function startServer(name) {
   const scratch = join(import.meta.dirname, `.scratch-${name}`);
   await rm(scratch, { recursive: true, force: true });
   process.env.STATE_DIR = join(scratch, 'state');
-  process.env.FILES_DIR = join(scratch, 'files');
   process.env.YOUTUBE_STORE = join(scratch, 'store');
   process.env.PUBLIC_URL = PUBLIC_URL;
   const { savePassphrase } = await import('../src/auth.js');

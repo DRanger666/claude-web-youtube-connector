@@ -32,7 +32,7 @@ after(async () => {
 const call = async (name, args = {}) => (await client.callTool({ name, arguments: args })).content[0].text;
 const gemini = (prompt, extra = {}) => call('gemini', { video: 'DStYkSO4Cc0', start: 0, end: 60, prompt, ...extra });
 const material = () => call('video_material', { video: 'DStYkSO4Cc0' });
-const saved = (path) => join(process.env.FILES_DIR, path);
+const saved = (path) => join(process.env.YOUTUBE_STORE, 'files', path);
 const NAME = String.raw`question_\d+\.md`;
 
 test('a quick answer is returned, saved in the store and named', async () => {
@@ -63,7 +63,7 @@ test('a slow answer returns its name in time and lands in the store later', asyn
 test('copy_answer copies a saved answer to the user\'s files, never over a file unless asked', async () => {
   const name = (await gemini('0 ok copied')).match(new RegExp(NAME))[0];
   const copy = (args) => call('copy_answer', { video: 'DStYkSO4Cc0', name, ...args });
-  assert.equal(await copy({ save_as: 'Hegel/kept.md' }), `Copied ${name} to Hegel/kept.md in ${process.env.FILES_DIR}`);
+  assert.equal(await copy({ save_as: 'Hegel/kept.md' }), `Copied ${name} to Hegel/kept.md in ${join(process.env.YOUTUBE_STORE, 'files')}`);
   assert.equal(await readFile(saved('Hegel/kept.md'), 'utf8'), 'Answer for: 0 ok copied\n');
   assert.equal(await copy({ save_as: 'Hegel/kept.md' }), 'Hegel/kept.md already exists; set overwrite to true to replace it');
   assert.match(await copy({ save_as: 'Hegel/kept.md', overwrite: true }), /^Copied /);

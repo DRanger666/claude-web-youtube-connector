@@ -70,8 +70,9 @@ never passed.
 
 ## The saved-files folder
 
-The saved-files folder, `~/YouTube_from_Claude`, holds what the user chose to
-keep. Everything a request gives, captions included, is kept once, in the
+The saved-files folder is the store's `files/` (`~/YouTube_store/files`, or
+`$YOUTUBE_STORE/files`), shared with Claude Code. It holds what the user chose
+to keep, and anything they put there for Claude to read. Everything a request gives, captions included, is kept once, in the
 store; `copy_answer` copies a saved answer into the folder when the user asks
 (the skill's `store.py copy`), and `save_file` writes Claude's own notes or
 summaries. Until 2026-12-07 the request tools took `save_as`, which wrote a
@@ -79,7 +80,12 @@ second copy when the request was sent, before anyone had read the answer, and
 which the store knew nothing about; it was removed for that.
 `list_files` and `read_file` work in the same folder. Paths are
 relative to it, paths that leave it are refused, and an existing file is
-replaced only when Claude sets `overwrite`.
+replaced only when Claude sets `overwrite`. So these four tools reach
+`files/` and nothing else in the store, which also holds the YouTube session
+and every record; answers are read through `read_material`. Until 2026-12-07
+the folder was `~/YouTube_from_Claude`, a second folder beside the store (one
+application, one folder, the owner decided); the skill moves what was there
+into `files/` and rewrites the paths that named it.
 
 ## What Claude is told, and where
 
@@ -183,7 +189,7 @@ together from what the results report.
 
 ## Requirements
 
-- The `work-with-youtube` skill, commit `32e3212` or later, installed by
+- The `work-with-youtube` skill, commit `2025498` or later, installed by
   following its README, with everything listed in the Requirements section of
   its [`SKILL.md`](https://github.com/DRanger666/claude-code-youtube-skill/blob/main/SKILL.md#requirements)
   (Linux, its programs, the OpenRouter key, network), except the YouTube Data
@@ -329,12 +335,11 @@ Environment variables, all optional except `PUBLIC_URL` once it is published:
 |---|---|---|
 | `PUBLIC_URL` | `http://127.0.0.1:PORT` | The address Claude uses; also the only host name accepted besides localhost, a defense against DNS rebinding |
 | `PORT` | `8790` | Local port; the server listens only on 127.0.0.1 |
-| `FILES_DIR` | `~/YouTube_from_Claude` | The saved-files folder |
 | `STATE_DIR` | `~/.local/state/claude-web-youtube-connector` | Passphrase hash, clients and tokens |
 | `SKILL_DIR` | `~/.claude/skills/work-with-youtube` | The installed skill |
 | `PYTHON` | `python3` | Interpreter for the skill's Python scripts, which need only the standard library |
 | `GEMINI_WAIT_SECONDS` | `200` | How long a Gemini call waits before returning the answer's name instead |
-| `YOUTUBE_STORE` | `~/YouTube_store` | The skill's store, read by the skill's scripts |
+| `YOUTUBE_STORE` | `~/YouTube_store` | The skill's store, read by the skill's scripts; the saved-files folder is its `files/` |
 
 ## Development
 

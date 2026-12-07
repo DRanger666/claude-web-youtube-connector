@@ -58,10 +58,10 @@ board, on-screen text, what happens on screen).
   Cite captions with their timestamped links, and say when only part of a
   video was processed.
 - Delete kept media or saved answers only when the user asks or agrees.
-- Everything a request gives (captions too) is kept in the store, once. Put
-  files in the user's folder only when they ask: copy_answer copies a saved
-  answer there, save_file writes your own notes. The folder:
-  ${FILES_DIR}`;
+- Everything a request gives (captions too) is kept in the store, once. The
+  user's own folder is the store's files/: put files there only when they
+  ask (copy_answer copies a saved answer, save_file writes your notes);
+  read_file reads what they put there. ${FILES_DIR}`;
 
 const video = z.string().describe('YouTube URL or 11-character video ID');
 const answerName = z.string().describe('The answer\'s name as video_material shows it, or that name followed by .record.json for its record');

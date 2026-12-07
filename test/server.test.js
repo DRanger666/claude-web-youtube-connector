@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -103,6 +105,17 @@ test('files saved through the tools stay in the folder and are not replaced by a
   assert.match((await save({ path: '../escape.md', content: 'x' })).content[0].text, /outside the saved-files folder/);
   const read = await client.callTool({ name: 'read_file', arguments: { path: 'Hegel/notes.md' } });
   assert.equal(read.content[0].text, 'kept');
+  assert.ok(existsSync(join(process.env.YOUTUBE_STORE, 'files', 'Hegel', 'notes.md')));
+  // The folder is the store's files/; the rest of the store (the YouTube
+  // session, every record) is out of reach of the file tools.
+  const store = process.env.YOUTUBE_STORE;
+  mkdirSync(join(store, 'youtube-session'), { recursive: true });
+  writeFileSync(join(store, 'youtube-session', 'session.json'), 'secret');
+  for (const path of ['../youtube-session/session.json', '../settings.json', '../video_data']) {
+    const tried = await client.callTool({ name: 'read_file', arguments: { path } });
+    assert.match(tried.content[0].text, /outside the saved-files folder/);
+  }
+  assert.match((await client.callTool({ name: 'list_files', arguments: { folder: '..' } })).content[0].text, /outside the saved-files folder/);
   await client.close();
 });
 
