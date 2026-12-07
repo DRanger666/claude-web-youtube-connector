@@ -1,8 +1,7 @@
 // The one folder Claude on the web may read and write on this machine: the
 // user's files/ in the skill's store (~/YouTube_store, or $YOUTUBE_STORE, as
 // the skill finds it). Nothing else in the store is reachable from here: it
-// also holds the YouTube session and every record. Until 2026-12-07 this was a
-// folder of its own, ~/YouTube_from_Claude, which the skill moves into files/.
+// also holds the YouTube session and every record.
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
