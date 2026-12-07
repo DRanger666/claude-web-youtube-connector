@@ -59,8 +59,7 @@ for 78 minutes); the `wait` setting's description tells Claude to start it with
 `wait: false`. A download has no time limit while it is receiving data: the
 skill stops it only when nothing has arrived for 2 minutes (see the skill's
 README, "Media"). A job's own limit is 3 hours, a backstop against a hung
-process only; until 2026-12-05 it was 15 minutes, which a long video's
-download could pass.
+process only, set well above what a long video's download takes.
 Before a download, its size is checked against the store's limits (5 GB of kept
 media, 5 GB of disk left free, in its `settings.json`). Over the media limit,
 the request is refused with the kept videos listed least recently used first,
@@ -72,20 +71,17 @@ never passed.
 
 The saved-files folder is the store's `files/` (`~/YouTube_store/files`, or
 `$YOUTUBE_STORE/files`), shared with Claude Code. It holds what the user chose
-to keep, and anything they put there for Claude to read. Everything a request gives, captions included, is kept once, in the
-store; `copy_answer` copies a saved answer into the folder when the user asks
-(the skill's `store.py copy`), and `save_file` writes Claude's own notes or
-summaries. Until 2026-12-07 the request tools took `save_as`, which wrote a
-second copy when the request was sent, before anyone had read the answer, and
-which the store knew nothing about; it was removed for that.
+to keep, and anything they put there for Claude to read. Everything a
+request gives, captions included, is kept once, in the store; `copy_answer`
+copies a saved answer into the folder when the user asks (the skill's
+`store.py copy`), and `save_file` writes Claude's own notes or summaries. No
+request tool writes a copy of its own: it would be made before anyone had
+read the answer, and the store would know nothing about it.
 `list_files` and `read_file` work in the same folder. Paths are
 relative to it, paths that leave it are refused, and an existing file is
 replaced only when Claude sets `overwrite`. So these four tools reach
 `files/` and nothing else in the store, which also holds the YouTube session
-and every record; answers are read through `read_material`. Until 2026-12-07
-the folder was `~/YouTube_from_Claude`, a second folder beside the store (one
-application, one folder, the owner decided); the skill moves what was there
-into `files/` and rewrites the paths that named it.
+and every record; answers are read through `read_material`.
 
 ## What Claude is told, and where
 
@@ -132,9 +128,8 @@ the store:
   rest queue. The script names an answer only once its media are ready, so for
   a first request on a video, which downloads first, the call returns before
   the name exists, and `video_material` shows the job getting its media until
-  then. (Until 2026-12-05 the call waited for the name, so a first request sat
-  through the whole download and could run into claude.ai's 230 seconds;
-  Claude on claude.ai reported it.)
+  then. Waiting for the name instead would hold a first request through the
+  whole download, past claude.ai's 230 seconds on a long video.
 - `video_material` shows each answer's state: running, ok, `partial` (cut off
   at Gemini's output limit) or failed (only its record), and for each request
   that reached Gemini the summary line's finish reason, tokens and cost, which
@@ -147,7 +142,7 @@ the store:
   while one is running, from here or from Claude Code, waits for it and returns
   its answer; `repeat` sends it anyway.
 - Jobs end if the server restarts. The store marks a running request with its
-  process ID, so a request whose process is gone no longer shows as running.
+  process ID, so a request whose process is gone does not show as running.
 - The service log has a line for each Gemini attempt (the HTTP status and the
   time taken) and a summary of each request (settings, finish reason, tokens
   for input, thinking and answer, and the cost). Claude gets the summary with
@@ -161,8 +156,8 @@ the store:
   the caller `connector`, and YouTube's whole reply to one that was not ok is
   kept in `youtube-replies/`; see the skill's README.
 - The connector uses the same YouTube session as Claude Code, kept by the
-  skill's script in the store's `youtube-session/`, so a restart no longer
-  starts a new one, and a session Claude Code renewed is taken up on the next
+  skill's script in the store's `youtube-session/`, so a restart does not
+  start a new one, and a session Claude Code renewed is taken up on the next
   call. When YouTube's bot check refuses a video, the script asks again for
   about a minute, with a new session for the last two tries, before
   `video_info` or `captions` report the error; see the skill's README.
