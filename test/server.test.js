@@ -66,6 +66,15 @@ test('the usage rules are short, and each tool carries its own guidance', async 
     if (tool.name !== 'copy_answer') assert.ok(!('save_as' in tool.inputSchema.properties), `${tool.name} takes save_as`);
   }
   assert.match(describe('captions'), /translate them yourself/);
+  // Each setting speaks of its own tool's service and default, not another's.
+  const field = (name, key) => tools.find((tool) => tool.name === name).inputSchema.properties[key].description;
+  assert.doesNotMatch(field('transcribe', 'wait'), /Gemini/);
+  assert.match(field('transcribe', 'wait'), /when the speech-to-text service is busy/);
+  assert.match(field('gemini', 'wait'), /when Gemini is busy/);
+  assert.match(field('gemini', 'thinking_level'), /Unset is medium\./);
+  assert.match(field('gemini_stills', 'thinking_level'), /Unset is low\./);
+  assert.doesNotMatch(field('gemini_stills', 'thinking_level'), /medium/);
+  assert.ok(!('thinking_level' in tools.find((tool) => tool.name === 'transcribe').inputSchema.properties));
   assert.match(describe('transcribe'), /numbered by the model, not named/);
   assert.match(describe('transcribe'), /marks no doubt/);
   assert.match(describe('transcribe'), /one person can get two/);

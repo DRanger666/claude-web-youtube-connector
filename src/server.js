@@ -71,19 +71,24 @@ const seconds = (what) => z.number().int().min(0).describe(`${what}, in seconds 
 
 const short = (text) => (text.length > 300 ? `${text.slice(0, 300)}...` : text);
 
-// Settings every Gemini tool takes, and how a request runs: as a job that
-// always writes its result to the store, waited for up to WAIT_SECONDS.
+// How long a call waits for its request, which runs as a job that always
+// writes its result to the store. service names what the request goes to.
+const waitSetting = (service) => z.boolean().optional().describe(`Wait up to ${WAIT_SECONDS} seconds for the answer (the `
+  + 'default); a slower request keeps running, and the call returns its name. Set to false to start the request and '
+  + 'return at once: for several requests at once, or for the first request on a video that video_info shows is long. '
+  + 'Then check video_material for the answer, later if it is still running; do not send it again meanwhile. A request '
+  + `can take minutes: a first one on a video downloads its media first, and when ${service} is busy or unreachable the `
+  + 'server waits and tries again, five attempts in all over about a minute and a half');
+
+// How much Gemini thinks; unset is the level tests found best for the tool.
+const thinkingLevel = (unset) => z.enum(['low', 'medium', 'high', 'xhigh']).optional()
+  .describe(`How much Gemini reasons before answering; thinking counts against the output limit and is billed as output. `
+    + `Unset is ${unset}. If an answer stopped at MAX_TOKENS with most of its output spent thinking, a lower level may `
+    + 'fit; if Gemini misread a clip, a higher one may help. Not every model accepts every level');
+
+// Settings every Gemini tool takes.
 const geminiSettings = {
-  wait: z.boolean().optional().describe(`Wait up to ${WAIT_SECONDS} seconds for the answer (the default); a slower request `
-    + 'keeps running, and the call returns its name. Set to false to start the request and return at once: for several '
-    + 'requests at once, or for the first request on a video that video_info shows is long. Then check video_material '
-    + 'for the answer, later if it is still running; do not send it again meanwhile, since a request can take several '
-    + 'minutes, more when Gemini is overloaded and the server retries'),
-  thinking_level: z.enum(['low', 'medium', 'high', 'xhigh']).optional()
-    .describe('How much Gemini reasons before answering; thinking counts against the output limit and is billed as output. '
-      + 'Unset is medium for clips and transcripts, low for stills. If an answer stopped at MAX_TOKENS with most of its '
-      + 'output spent thinking, a lower level may fit; if Gemini misread a clip, a higher one may help. Not every model '
-      + 'accepts every level'),
+  wait: waitSetting('Gemini'),
   max_output_tokens: z.number().int().positive().optional()
     .describe('Cap on thinking plus answer tokens. Unset means the model maximum; set it only to cap what one request can cost'),
   model: z.string().optional().describe('OpenRouter model ID. Unset uses the default; change it only with the user'),
@@ -217,6 +222,7 @@ export function createServer() {
       prompt: z.string().optional().describe('What to ask about the clip, for example what happens when the speaker points at the board'),
       transcript: z.boolean().optional().describe('Return a transcript of the clip instead of answering a prompt; see Transcripts above'),
       ...geminiSettings,
+      thinking_level: thinkingLevel('medium'),
     },
     annotations: { openWorldHint: true },
   }, ({ video, start, end, prompt, transcript: transcriptMode, wait, ...settings }) => textResult('gemini', async () => {
@@ -255,7 +261,7 @@ export function createServer() {
       video,
       start: seconds('Start; unset is the start of the video').optional(),
       end: seconds('End; unset is the end of the video').optional(),
-      wait: geminiSettings.wait,
+      wait: waitSetting('the speech-to-text service'),
       note: z.string().optional().describe('Why this request, kept with its record'),
       allow_over_media_limit: geminiSettings.allow_over_media_limit,
       repeat: z.boolean().optional().describe('Send even if the same transcription is running; unset, that is refused'),
@@ -286,6 +292,7 @@ export function createServer() {
       detail: z.enum(['high', 'low']).optional()
         .describe('How closely Gemini looks. Unset is high; low saves only a few percent, for many stills of large text'),
       ...geminiSettings,
+      thinking_level: thinkingLevel('low'),
     },
     annotations: { openWorldHint: true },
   }, ({ video, times, prompt, wait, ...settings }) => textResult('gemini_stills', async () => {
