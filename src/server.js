@@ -138,9 +138,8 @@ async function runGemini(request, label, wait) {
 const downloadNote = 'The first question or stills request on a video downloads the whole video to this computer once, '
   + 'which takes minutes on a long one (about 2.5 for 78 minutes); later requests on it start at once. A transcript '
   + 'downloads only the audio track (about 1 MB a minute).';
-const stillsDownloadNote = 'The first stills request or question on a video downloads the whole video to this computer '
-  + 'once, which takes minutes on a long one (about 2.5 for 78 minutes); later requests on it start at once. Audio kept '
-  + 'from a transcript is not enough: video_info shows whether the video itself is kept.';
+const stillsDownloadNote = 'Stills are cut from the whole video, which is downloaded to this computer once, the first time '
+  + 'it is needed; that takes minutes on a long one (about 2.5 for 78 minutes), and later requests on it start at once.';
 const audioNote = 'The first request on a video downloads only its audio track to this computer (about 1 MB a minute), '
   + 'never the video.';
 const savedNote = 'Every answer is saved in the store, where video_material lists it, and returned if it arrives in time; '
