@@ -44,7 +44,7 @@ export const savedFor = (id) => runStore(['brief', '--', id])
 
 // The video's details from YouTube, and in the last line what the store has
 // saved for it, so that the call that opens work on a video also shows
-// whether a saved answer could spare a Gemini request.
+// whether a saved answer could spare a paid request.
 export async function describeVideo(video) {
   const id = videoId(video);
   const saved = savedFor(id);
@@ -92,7 +92,7 @@ function transcribeArgs({ video, start, end, allowOverMediaLimit, repeat, note }
   return args;
 }
 
-// The error a Gemini request ended with. The script's summary line
+// The error a request ended with. The script's summary line
 // ("request ...") comes just before it, and the error can take several lines,
 // such as the kept videos to choose from when a download would pass the media
 // limit; without a summary (arguments refused), it is the last line.

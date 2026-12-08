@@ -113,12 +113,12 @@ is placed by when Claude needs it:
   advice on a cut-off answer, and "top up the balance" come from the skill's
   scripts with what to do next.
 
-## Long Gemini requests
+## Long requests
 
 claude.ai stops waiting for a tool after about 230 seconds (observed, not
-documented), and runs one tool call at a time. A Gemini request can take
-longer, so each one runs as a job, and the skill's script saves its answer in
-the store:
+documented), and runs one tool call at a time. A request to Gemini or to the
+speech-to-text model can take longer, so each one runs as a job, and the
+skill's script saves its answer in the store:
 
 - By default the call waits up to 200 seconds. If the answer arrives, Claude
   gets it; if not, Claude gets the answer's name in the store and the request
@@ -202,7 +202,7 @@ Dependencies run one way: the connector uses the skill, and the skill never
 uses the connector. Everything about YouTube, Gemini and the store belongs to
 the skill, even when only the connector needs it; the connector keeps only
 what makes it a claude.ai server: the tools and what they tell Claude, sign-in,
-the folder for saved files, and the queue for Gemini requests.
+the folder for saved files, and the queue of requests.
 
 The connector runs the skill as installed, not a copy of its own, so an update
 to the skill reaches it at once, and the two must agree on the Gemini script's

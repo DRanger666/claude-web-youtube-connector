@@ -51,8 +51,8 @@ board, on-screen text, what happens on screen).
 - Leave Gemini's settings unset at first. Change one only for a reason a
   result gave you, tell the user what you changed and why, and put the reason
   in note. Change the model only with the user.
-- Tool calls run one at a time. To run several Gemini requests at once, set
-  wait to false on each, then collect the answers through video_material.
+- Tool calls run one at a time. To run several requests at once, set wait
+  to false on each, then collect the answers through video_material.
 - Gemini can be wrong without marking doubt. Say which observations came from
   Gemini, keep the doubt it marked, and tell the user what remains uncertain.
   Cite captions with their timestamped links, and say when only part of a
@@ -194,7 +194,7 @@ export function createServer() {
     description: 'Title, channel, length, and the language of the spoken-language captions of a YouTube video, and '
       + 'in its last line what is saved for it on this computer: each saved answer\'s kind and span (kept captions '
       + 'too), and the kept media. Call it once when a video first comes up in a chat, before anything else on it, so that a saved '
-      + 'answer can spare a paid Gemini request; there is no need to call it again for the same video.',
+      + 'answer can spare a paid request; there is no need to call it again for the same video.',
     inputSchema: { video },
     annotations: { readOnlyHint: true },
   }, ({ video }) => textResult('video_info', () => describeVideo(video)));
@@ -349,7 +349,7 @@ export function createServer() {
   server.registerTool('delete_video_media', {
     description: 'Delete a video\'s kept media, only when the user agrees: offer it when they are done with the video, '
       + 'and when a download is refused over the media limit, let them choose which to delete. Its saved answers '
-      + 'are kept; a later Gemini request on the video downloads it again. With video_only, only the video stream is '
+      + 'are kept; a later request on the video downloads again what it needs. With video_only, only the video stream is '
       + 'deleted and the audio kept, which is enough for transcripts. Refused while a request on the video runs.',
     inputSchema: { video, video_only: z.boolean().optional().describe('Delete only the video stream, keeping the audio') },
     annotations: { destructiveHint: true },

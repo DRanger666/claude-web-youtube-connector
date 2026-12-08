@@ -1,9 +1,10 @@
-// Gemini requests run as jobs, at most MAX_RUNNING at once. The skill's script
+// Requests to Gemini and to the speech-to-text model run as jobs, at most
+// MAX_RUNNING at once. The skill's script
 // saves every answer in the store and names its file first ("answer: PATH"),
 // and marks it NAME.running while it works, so a request that outlasts the
 // client's wait still ends up there, and the store's listing shows its state.
 // What the store cannot show, a job still waiting for a slot here or one that
-// failed before reaching Gemini (a download refused, say), this server keeps
+// failed before reaching the service (a download refused, say), this server keeps
 // in memory, newest last, for jobsFor().
 import { askGemini, videoId } from './youtube.js';
 
@@ -57,15 +58,15 @@ export function startJob(request, label) {
     const onLog = (line) => {
       if (line.startsWith('answer: ')) named(job.path = line.slice('answer: '.length));
       if (line.startsWith('request ')) summary = line;
-      console.log(`gemini job ${label}: ${line.slice(0, 400)}`);
+      console.log(`job ${label}: ${line.slice(0, 400)}`);
     };
     try {
       await askGemini(request, onLog);
-      console.log(`gemini job ${label} ok in ${took()}`);
+      console.log(`job ${label} ok in ${took()}`);
       Object.assign(job, { state: 'ok', since: now() });
       return summary;
     } catch (error) {
-      console.log(`gemini job ${label} failed in ${took()}: ${error.message.slice(0, 300)}`);
+      console.log(`job ${label} failed in ${took()}: ${error.message.slice(0, 300)}`);
       Object.assign(job, { state: 'failed', since: now(), error: error.message });
       throw new Error(summary ? `${error.message}\n${summary}` : error.message);
     } finally {

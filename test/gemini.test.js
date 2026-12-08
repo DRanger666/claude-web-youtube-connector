@@ -40,7 +40,7 @@ test('a quick answer is returned, saved in the store and named', async () => {
   const log = console.log;
   console.log = (line) => logged.push(line);
   const text = await gemini('0.1 ok').finally(() => { console.log = log; });
-  const job = 'gemini job DStYkSO4Cc0 question 0-60s';
+  const job = 'job DStYkSO4Cc0 question 0-60s';
   assert.ok(logged.includes(`${job}: attempt 1: 200 in 0.1s`), logged.join('\n'));
   assert.ok(logged.some((line) => line.startsWith(job) && / ok in \d+\.\ds$/.test(line)), logged.join('\n'));
   assert.match(text, new RegExp(String.raw`^Answer for: 0\.1 ok\nSaved in the store as (${NAME})\n`
