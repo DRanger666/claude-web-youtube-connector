@@ -344,8 +344,9 @@ PUBLIC_URL=http://127.0.0.1:8790 npm start
 ```
 
 Tests run against a server on a random port with scratch folders, and make no
-YouTube or Gemini calls: `test/fake-python.sh` stands in for the Gemini and
-store scripts in the job tests, with a scratch store. They need the skill installed, since the server
+calls to YouTube or OpenRouter: `test/fake-python.sh` stands in for the request
+and store scripts in the job tests, with a scratch store. They need the skill
+installed, since the server
 loads its scripts, and one test runs the installed scripts' argument check, so a
 skill too old or too new for this connector fails `npm test`. To test against a
 skill checkout that is not installed yet, set `SKILL_DIR` to it:
