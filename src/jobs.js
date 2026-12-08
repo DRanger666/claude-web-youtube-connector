@@ -6,7 +6,7 @@
 // What the store cannot show, a job still waiting for a slot here or one that
 // failed before reaching the service (a download refused, say), this server keeps
 // in memory, newest last, for jobsFor().
-import { askGemini, videoId } from './youtube.js';
+import { runScript, videoId } from './youtube.js';
 
 export const MAX_RUNNING = 3;
 const KEPT_JOBS = 100;
@@ -61,7 +61,7 @@ export function startJob(request, label) {
       console.log(`job ${label}: ${line.slice(0, 400)}`);
     };
     try {
-      await askGemini(request, onLog);
+      await runScript(request, onLog);
       console.log(`job ${label} ok in ${took()}`);
       Object.assign(job, { state: 'ok', since: now() });
       return summary;

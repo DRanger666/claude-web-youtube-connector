@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkGeminiScript, savedFor, videoId } from '../src/youtube.js';
+import { checkSkillScripts, savedFor, videoId } from '../src/youtube.js';
 
 // The skill's youtube_video.mjs reads the ID, and its tests hold the full
 // set of cases; these check that the connector uses it.
@@ -35,17 +35,17 @@ test('savedFor says what the store has for a video, in one line', async () => {
   }
 });
 
-// The connector runs the installed skill's Gemini script; these run that real
-// script, without keys or network, to catch a skill and connector that no
-// longer agree on its arguments.
-test('the installed skill\'s Gemini script accepts every argument the connector sends', async () => {
-  await checkGeminiScript();
+// The connector runs the installed skill's scripts; these run those real
+// scripts, without keys or network, to catch a skill and connector that no
+// longer agree on their arguments.
+test('the installed skill\'s scripts accept every argument the connector sends', async () => {
+  await checkSkillScripts();
 });
 
 test('a skill too old for this connector is reported by name', async () => {
   process.env.PYTHON = join(import.meta.dirname, 'old-skill.sh');
   try {
-    await assert.rejects(checkGeminiScript(), /does not accept the arguments.*unrecognized arguments: --caller connector$/);
+    await assert.rejects(checkSkillScripts(), /does not accept the arguments.*unrecognized arguments: --caller connector$/);
   } finally {
     delete process.env.PYTHON;
   }

@@ -106,7 +106,7 @@ export function scriptError(stderr, fallback) {
 // reports each attempt on its own stderr line as it happens, then a summary
 // of the request, and ends with the reason when it fails; onLog gets every
 // line. transcribe.py, for a request marked speech, does the same.
-export function askGemini(request, onLog = () => {}) {
+export function runScript(request, onLog = () => {}) {
   const { speech, ...rest } = request;
   return new Promise((resolve, reject) => {
     const child = execFile(python(), speech ? transcribeArgs(rest) : geminiArgs(rest), { timeout: JOB_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
@@ -156,12 +156,14 @@ const outdated = (script, said) => new Error(`The installed work-with-youtube sk
 
 // The connector runs whatever version of the skill is installed, so check that
 // its scripts still accept every argument this connector can send. Each kind
-// of Gemini request is tried with every setting and one deliberate fault: the
-// script parses all the arguments, then stops at a check of their values
-// (a clip whose start is after its end; stills with an output limit of 0),
-// before reading the key, downloading, calling Gemini or writing a record. Any
-// other answer means the installed skill and this connector disagree.
-export async function checkGeminiScript() {
+// of request (a Gemini question, transcript or stills, and a speech-to-text
+// transcript) is tried with every setting and one deliberate fault: the script
+// parses all the arguments, then stops at a check of their values (a clip
+// whose start is after its end; stills with an output limit of 0), before
+// reading the key, downloading, calling a service or writing a record. The
+// store script must name its commands and read's span. Any other answer means
+// the installed skill and this connector disagree.
+export async function checkSkillScripts() {
   const setting = { video: 'DStYkSO4Cc0', model: 'gemini-check', thinking_level: 'medium',
     max_output_tokens: 1, note: 'startup check', allowOverMediaLimit: true, repeat: true };
   const clip = { start: 1, end: 0 };

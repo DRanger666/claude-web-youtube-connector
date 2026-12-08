@@ -10,9 +10,9 @@ import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { PassphraseProvider } from './auth.js';
 import { FILES_DIR, insidePath, listFiles, readText, writeText } from './files.js';
-import { MAX_RUNNING, fileName, jobsFor, startJob } from './gemini.js';
+import { MAX_RUNNING, fileName, jobsFor, startJob } from './jobs.js';
 import {
-  checkGeminiScript, copyAnswer, deleteAnswer, deleteVideoMedia, describeVideo, readMaterial, storedVideos, transcript,
+  checkSkillScripts, copyAnswer, deleteAnswer, deleteVideoMedia, describeVideo, readMaterial, storedVideos, transcript,
   videoId, videoMaterial,
 } from './youtube.js';
 
@@ -23,7 +23,7 @@ const PORT = Number(process.env.PORT ?? 8790);
 const PUBLIC_URL = new URL(process.env.PUBLIC_URL ?? `http://127.0.0.1:${PORT}`);
 const MCP_URL = new URL('/mcp', PUBLIC_URL);
 // claude.ai stops waiting for a tool after 230 seconds; answer before that.
-const WAIT_SECONDS = Number(process.env.GEMINI_WAIT_SECONDS ?? 200);
+const WAIT_SECONDS = Number(process.env.WAIT_SECONDS ?? 200);
 
 // What applies across the tools. claude.ai passes on only the first 4,095
 // characters, and only once one of this server's tools has run in the chat;
@@ -86,6 +86,10 @@ const thinkingLevel = (unset) => z.enum(['low', 'medium', 'high', 'xhigh']).opti
     + `Unset is ${unset}. If an answer stopped at MAX_TOKENS with most of its output spent thinking, a lower level may `
     + 'fit; if Gemini misread a clip, a higher one may help. Not every model accepts every level');
 
+// Every tool whose request can download media takes this.
+const allowOverMediaLimit = z.boolean().optional()
+  .describe('Allow this one download past the store\'s kept-media limit. Set it only after the user has seen the kept videos the refusal lists and agrees');
+
 // Settings every Gemini tool takes.
 const geminiSettings = {
   wait: waitSetting('Gemini'),
@@ -93,8 +97,7 @@ const geminiSettings = {
     .describe('Cap on thinking plus answer tokens. Unset means the model maximum; set it only to cap what one request can cost'),
   model: z.string().optional().describe('OpenRouter model ID. Unset uses the default; change it only with the user'),
   note: z.string().optional().describe('Why you chose these settings, kept with the request\'s record'),
-  allow_over_media_limit: z.boolean().optional()
-    .describe('Allow this one download past the store\'s kept-media limit. Set it only after the user has seen the kept videos the refusal lists and agrees'),
+  allow_over_media_limit: allowOverMediaLimit,
   repeat: z.boolean().optional()
     .describe('Send even if an identical request is running, for a second, independent answer; unset, the request waits for that one and returns its answer'),
 };
@@ -103,7 +106,7 @@ const geminiSettings = {
 // one. How long a call with wait set to false waits for the answer's name.
 const NAME_WAIT_MS = 2000;
 
-async function runGemini(request, label, wait) {
+async function runRequest(request, label, wait) {
   const { allow_over_media_limit: allowOverMediaLimit, repeat, ...rest } = request;
   const { job, answer, done } = startJob({ ...rest, allowOverMediaLimit, repeat }, label);
   const id = videoId(request.video);
@@ -230,7 +233,7 @@ export function createServer() {
     if (end <= start) throw new Error('end must be after start');
     if (!transcriptMode && !prompt) throw new Error('Give a prompt, or set transcript to true');
     const label = `${videoId(video)} ${transcriptMode ? 'transcript' : 'question'} ${start}-${end}s`;
-    return runGemini({ video, start, end, prompt, transcriptMode, ...settings }, label, wait);
+    return runRequest({ video, start, end, prompt, transcriptMode, ...settings }, label, wait);
   }));
 
   server.registerTool('transcribe', {
@@ -264,14 +267,14 @@ export function createServer() {
       end: seconds('End; unset is the end of the video').optional(),
       wait: waitSetting('the speech-to-text service'),
       note: z.string().optional().describe('Why this request, kept with its record'),
-      allow_over_media_limit: geminiSettings.allow_over_media_limit,
+      allow_over_media_limit: allowOverMediaLimit,
       repeat: z.boolean().optional().describe('Send even if the same transcription is running; unset, that is refused'),
     },
     annotations: { openWorldHint: true },
   }, ({ video, start, end, wait, ...settings }) => textResult('transcribe', async () => {
     if (start !== undefined && end !== undefined && end <= start) throw new Error('end must be after start');
     const label = `${videoId(video)} speech ${start ?? 0}-${end ?? 'end'}s`;
-    return runGemini({ video, start, end, speech: true, ...settings }, label, wait);
+    return runRequest({ video, start, end, speech: true, ...settings }, label, wait);
   }));
 
   server.registerTool('gemini_stills', {
@@ -299,7 +302,7 @@ export function createServer() {
   }, ({ video, times, prompt, wait, ...settings }) => textResult('gemini_stills', async () => {
     const span = times.length === 1 ? `${times[0]}s` : `${Math.min(...times)}-${Math.max(...times)}s`;
     const label = `${videoId(video)} stills ${span}`;
-    return runGemini({ video, stills: times, prompt, ...settings }, label, wait);
+    return runRequest({ video, stills: times, prompt, ...settings }, label, wait);
   }));
 
   server.registerTool('stored_videos', {
@@ -446,6 +449,6 @@ export function createApp() {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  await checkGeminiScript();
+  await checkSkillScripts();
   createApp().listen(PORT, HOST, () => console.log(`YouTube connector on http://${HOST}:${PORT}/mcp for ${MCP_URL}`));
 }

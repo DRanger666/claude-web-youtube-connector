@@ -333,7 +333,7 @@ Environment variables, all optional except `PUBLIC_URL` once it is published:
 | `STATE_DIR` | `~/.local/state/claude-web-youtube-connector` | Passphrase hash, clients and tokens |
 | `SKILL_DIR` | `~/.claude/skills/work-with-youtube` | The installed skill |
 | `PYTHON` | `python3` | Interpreter for the skill's Python scripts, which need only the standard library |
-| `GEMINI_WAIT_SECONDS` | `200` | How long a Gemini call waits before returning the answer's name instead |
+| `WAIT_SECONDS` | `200` | How long a request's call waits before returning the answer's name instead |
 | `YOUTUBE_STORE` | `~/YouTube_store` | The skill's store, read by the skill's scripts; the saved-files folder is its `files/` |
 
 ## Development

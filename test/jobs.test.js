@@ -1,6 +1,6 @@
-// Gemini jobs and the store tools, with a fake in place of the skill's
-// scripts: the prompt says how long a request takes and how it ends, so no
-// money is spent and nothing is downloaded.
+// Jobs (Gemini's and the speech-to-text model's) and the store tools, with a
+// fake in place of the skill's scripts: the prompt says how long a request
+// takes and how it ends, so no money is spent and nothing is downloaded.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -11,7 +11,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { signIn, startServer } from './helpers.js';
 
 process.env.PYTHON = join(import.meta.dirname, 'fake-python.sh');
-process.env.GEMINI_WAIT_SECONDS = '1';
+process.env.WAIT_SECONDS = '1';
 
 let server;
 let client;
