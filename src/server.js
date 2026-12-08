@@ -117,10 +117,8 @@ async function runGemini(request, label, wait) {
     const path = await Promise.race([answer, done.then(() => null, () => null), sleep(NAME_WAIT_MS, undefined)]);
     if (path === undefined) {
       const getting = job.media === 'audio'
-        ? 'it is getting the video\'s audio first (a first transcript of a video downloads its audio track, about 1 MB a '
-          + 'minute, never the video)'
-        : 'it is getting the video first (a first question or stills request on a video downloads the whole video, '
-          + 'which takes minutes on a long one)';
+        ? 'it is getting the video\'s audio track first (downloaded once, about 1 MB a minute)'
+        : 'it is getting the video first (downloaded whole, once, which takes minutes on a long one)';
       return `Started; ${getting}, so the answer has no name yet; ${where}`;
     }
     if (path === null) await done; // it ended at once without naming one: report how
@@ -134,14 +132,15 @@ async function runGemini(request, label, wait) {
   return `${text}\nSaved in the store as ${fileName(job.path)}\n${summary}`;
 }
 
-// Said in both Gemini tools' descriptions.
-const downloadNote = 'The first question or stills request on a video downloads the whole video to this computer once, '
-  + 'which takes minutes on a long one (about 2.5 for 78 minutes); later requests on it start at once. A transcript '
-  + 'downloads only the audio track (about 1 MB a minute).';
+// What each kind of request downloads, said for that kind alone: a question
+// works on the video, a transcript on its audio track, stills on the video.
+const downloadNote = 'A question needs the whole video, downloaded to this computer once, the first time it is needed, '
+  + 'which takes minutes on a long one (about 2.5 for 78 minutes). A transcript needs the audio track, downloaded once '
+  + '(about 1 MB a minute). Later requests start at once.';
 const stillsDownloadNote = 'Stills are cut from the whole video, which is downloaded to this computer once, the first time '
   + 'it is needed; that takes minutes on a long one (about 2.5 for 78 minutes), and later requests on it start at once.';
-const audioNote = 'The first request on a video downloads only its audio track to this computer (about 1 MB a minute), '
-  + 'never the video.';
+const audioNote = 'The first request on a video downloads its audio track to this computer once (about 1 MB a minute); '
+  + 'later requests on it start at once.';
 const savedNote = 'Every answer is saved in the store, where video_material lists it, and returned if it arrives in time; '
   + 'copy_answer copies it to the user\'s files when they ask.';
 

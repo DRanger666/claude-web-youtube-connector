@@ -76,7 +76,7 @@ test('with wait false a first request returns at once, before its download names
   const started = Date.now();
   const text = await gemini('4 ok late', { start: 600, end: 660, wait: false });
   assert.ok(Date.now() - started < 3500, `took ${Date.now() - started} ms`);
-  assert.match(text, /^Started; it is getting the video first \(a first question or stills request on a video downloads the whole video, which takes minutes on a long one\), so the answer has no name yet; video_material for DStYkSO4Cc0/);
+  assert.match(text, /^Started; it is getting the video first \(downloaded whole, once, which takes minutes on a long one\), so the answer has no name yet; video_material for DStYkSO4Cc0/);
   assert.match(await material(), /  DStYkSO4Cc0 question 600-660s  running since \S+; getting the video first, no answer name yet/);
   await sleep(4500);
   assert.match(await material(), new RegExp(String.raw`  DStYkSO4Cc0 question 600-660s  ok since \S+; answer ${NAME}`));
@@ -86,7 +86,7 @@ test('with wait false a first transcript says it is getting the audio, not the v
   const started = Date.now();
   const text = await call('transcribe', { video: 'DStYkSO4Cc0', note: 'late', wait: false });
   assert.ok(Date.now() - started < 3500, `took ${Date.now() - started} ms`);
-  assert.match(text, /^Started; it is getting the video's audio first \(a first transcript of a video downloads its audio track, about 1 MB a minute, never the video\), so the answer has no name yet; /);
+  assert.match(text, /^Started; it is getting the video's audio track first \(downloaded once, about 1 MB a minute\), so the answer has no name yet; /);
   assert.match(await material(), /  DStYkSO4Cc0 speech 0-ends  running since \S+; getting the audio first, no answer name yet/);
   await sleep(4500);
   assert.match(await material(), /  DStYkSO4Cc0 speech 0-ends  ok since \S+; answer speech_\d+\.md/);

@@ -69,7 +69,8 @@ test('the usage rules are short, and each tool carries its own guidance', async 
   // Each tool's download note speaks of what that tool downloads.
   assert.doesNotMatch(describe('gemini_stills'), /audio|transcript/i);
   assert.match(describe('gemini_stills'), /Stills are cut from the whole video/);
-  assert.match(describe('gemini'), /A transcript downloads only the audio track/);
+  assert.match(describe('gemini'), /A question needs the whole video.*A transcript needs the audio track/s);
+  assert.doesNotMatch(describe('gemini'), /stills request|only the audio|never the video/);
   // Each setting speaks of its own tool's service and default, not another's.
   const field = (name, key) => tools.find((tool) => tool.name === name).inputSchema.properties[key].description;
   assert.doesNotMatch(field('transcribe', 'wait'), /Gemini/);
@@ -83,7 +84,8 @@ test('the usage rules are short, and each tool carries its own guidance', async 
   assert.match(describe('transcribe'), /marks no doubt/);
   assert.match(describe('transcribe'), /one person can get two/);
   assert.match(describe('transcribe'), /written as its sound/);
-  assert.match(describe('transcribe'), /only its audio track/);
+  assert.match(describe('transcribe'), /downloads its audio track to this computer once/);
+  assert.doesNotMatch(describe('transcribe'), /never the video|only its audio/);
   assert.doesNotMatch(describe('transcribe'), /whole video to this computer/);
   await client.close();
 });
