@@ -138,6 +138,9 @@ async function runGemini(request, label, wait) {
 const downloadNote = 'The first question or stills request on a video downloads the whole video to this computer once, '
   + 'which takes minutes on a long one (about 2.5 for 78 minutes); later requests on it start at once. A transcript '
   + 'downloads only the audio track (about 1 MB a minute).';
+const stillsDownloadNote = 'The first stills request or question on a video downloads the whole video to this computer '
+  + 'once, which takes minutes on a long one (about 2.5 for 78 minutes); later requests on it start at once. Audio kept '
+  + 'from a transcript is not enough: video_info shows whether the video itself is kept.';
 const audioNote = 'The first request on a video downloads only its audio track to this computer (about 1 MB a minute), '
   + 'never the video.';
 const savedNote = 'Every answer is saved in the store, where video_material lists it, and returned if it arrives in time; '
@@ -278,7 +281,7 @@ export function createServer() {
       + '(720p for most), each labelled with its time: for text, code, numbers or anything that needs careful looking. '
       + 'A still reads text about 6 pixels high in a 720p frame. About 1,300 input tokens a still; paid per request; '
       + 'a saved answer, which video_info lists, costs nothing. '
-      + `${downloadNote} ${savedNote}\n\n`
+      + `${stillsDownloadNote} ${savedNote}\n\n`
       + 'Gemini\'s times for things seen in a clip run up to 1 second early: to look at a moment it timed at T, ask for '
       + 'stills at T and T+1. Leave thinking_level unset (low): higher levels cost 3-4 times as much and read no better. '
       + 'Gemini writes ? for a character it cannot read, but at small sizes it swaps look-alikes (5/S, 9/5, 8/B) '

@@ -66,6 +66,10 @@ test('the usage rules are short, and each tool carries its own guidance', async 
     if (tool.name !== 'copy_answer') assert.ok(!('save_as' in tool.inputSchema.properties), `${tool.name} takes save_as`);
   }
   assert.match(describe('captions'), /translate them yourself/);
+  // Each tool's download note speaks of what that tool downloads.
+  assert.doesNotMatch(describe('gemini_stills'), /A transcript downloads/);
+  assert.match(describe('gemini_stills'), /Audio kept from a transcript is not enough/);
+  assert.match(describe('gemini'), /A transcript downloads only the audio track/);
   // Each setting speaks of its own tool's service and default, not another's.
   const field = (name, key) => tools.find((tool) => tool.name === name).inputSchema.properties[key].description;
   assert.doesNotMatch(field('transcribe', 'wait'), /Gemini/);
