@@ -35,28 +35,29 @@ const WAIT_SECONDS = Number(process.env.WAIT_SECONDS ?? 200);
 // or its error.
 const INSTRUCTIONS = `YouTube tools that run on the user's own computer.
 
-For each video, use captions first. For speech in a video without usable
-captions, use transcribe (a speech-to-text model, cheap, the whole video at
-once). Use Gemini only for what neither gives: anything visual (slides, a
-board, on-screen text, what happens on screen).
+For each video, use captions first, usually enough for what was said. Use
+transcribe (a speech-to-text model, cheap) for speech without usable captions,
+or when it matters who said what, which captions do not tell. For anything
+visual (slides, a board, on-screen text, what happens), look yourself if you
+have a browser, such as Claude in Chrome: pause the video at that moment and
+take a screenshot; it is free. Otherwise use gemini_stills for careful
+looking, gemini for motion.
 
 - When a video first comes up in a chat, call video_info once: it also says
   what is saved for the video.
-- Every Gemini request is paid from the user's OpenRouter balance, failed ones
-  too, and a saved answer costs nothing: use one when it covers the need. Ask
-  for the clip or stills you need, not a whole video: start with one short
-  clip, and size the next from its result.
+- transcribe, gemini and gemini_stills are paid from the user's OpenRouter
+  balance; a saved answer costs nothing: use one when it covers the need. Ask
+  Gemini about the clip or stills you need, not a whole video: start with one
+  short clip, and size the next from its result.
 - If a request fails, change it rather than sending it again, unless its error
   says to try again.
 - Leave Gemini's settings unset at first. Change one only for a reason a
-  result gave you, tell the user what you changed and why, and put the reason
-  in note. Change the model only with the user.
+  result gave you, tell the user what and why, and put the reason in note.
 - Tool calls run one at a time. To run several requests at once, set wait
   to false on each, then collect the answers through video_material.
-- Gemini can be wrong without marking doubt. Say which observations came from
-  Gemini, keep the doubt it marked, and tell the user what remains uncertain.
-  Cite captions with their timestamped links, and say when only part of a
-  video was processed.
+- Gemini and the speech-to-text model can be wrong without saying so. Say what
+  came from which, and tell the user what remains uncertain. Cite captions with
+  their timestamped links, and say when only part of a video was processed.
 - Delete kept media or saved answers only when the user asks or agrees.
 - Everything a request gives (captions too) is kept in the store, once. The
   user's own folder is the store's files/: put files there only when they
@@ -136,42 +137,15 @@ async function runRequest(request, label, wait) {
 }
 
 // What each kind of request downloads, said for that kind alone: a question
-// works on the video, a transcript on its audio track, stills on the video.
+// works on the video, stills on the video, a transcript on its audio track.
 const downloadNote = 'A question needs the whole video, downloaded to this computer once, the first time it is needed, '
-  + 'which takes minutes on a long one (about 2.5 for 78 minutes). A transcript needs the audio track, downloaded once '
-  + '(about 1 MB a minute). Later requests start at once.';
+  + 'which takes minutes on a long one (about 2.5 for 78 minutes); later requests on it start at once.';
 const stillsDownloadNote = 'Stills are cut from the whole video, which is downloaded to this computer once, the first time '
   + 'it is needed; that takes minutes on a long one (about 2.5 for 78 minutes), and later requests on it start at once.';
 const audioNote = 'The first request on a video downloads its audio track to this computer once (about 1 MB a minute); '
   + 'later requests on it start at once.';
 const savedNote = 'Every answer is saved in the store, where video_material lists it, and returned if it arrives in time; '
   + 'copy_answer copies it to the user\'s files when they ask.';
-
-// How to ask for a transcript and how to judge one. Gemini is asked because
-// captions are missing or poor, so Claude is the only check on its words.
-const transcriptNote = `Transcripts: set transcript to true for a structured transcript of the clip's speech in its
-original language; only the sound is sent, and only 60 and 120 second clips were tested this way, so start there.
-Leave thinking_level unset (medium) for a clip's first transcript, and never use low, which sometimes did not
-think at all and then marked no doubt. A transcript marks doubt in the text: {word?} a word whose sound was poor,
-[unclear] sound that suggests no word, [crosstalk] voices that cannot be followed. Keep the markers when you quote
-it. Unmarked words can still be wrong: Gemini writes some guesses that fit the context without a marker.
-
-Nothing checks a Gemini transcript but you. Look for: thinking tokens near 0; a language or script that does not fit
-the title, description or channel; many marks, or a thought summary (in the answer's record) unsure who is
-speaking, which language it is, or what is said; sentences that do not follow, repeated segments, or times out of
-order; words that cannot be what was said there: one that does not exist, breaks the sentence, comes from the
-wrong field, or nearly matches a name the discussion is about. Judge what the words can be, not whether what is
-said is true: speakers are often wrong or mislead, and the transcript must keep what they said. Names, places and
-specialist terms are often outside standard vocabulary, so look up the ones the topic involves with a web search;
-that shows a misheard name, and also an odd word that is right. Report a suspected mishearing with the likely word
-as your inference; never change the transcript.
-
-When you see such signs, tell the user which, and ask whether to send the clip again at thinking_level high, with
-a rough cost (at least the first request's). High is untested on transcripts: it may hear better, or guess more
-from the context and mark less doubt. Resend only if the user agrees, with the reason in note, and compare: where
-the answers differ, give both readings as doubtful; where they agree, that is not proof. The title, description or
-the user's words may be reason to ask about high before the first request. Always tell the user what remains
-uncertain and that a Gemini transcript is unverified; if one spot matters, offer it for them to check.`;
 
 // Runs a tool, turns its text or error into a result Claude can read, and logs
 // how it ended, so failures and slow calls show in the service log.
@@ -213,32 +187,30 @@ export function createServer() {
   }, ({ video, start, end }) => textResult('captions', () => transcript(video, start, end)));
 
   server.registerTool('gemini', {
-    description: 'Ask Gemini about a clip of a YouTube video, for what captions cannot give. It sees the clip at 360p '
+    description: 'Ask Gemini a question about a clip of a YouTube video, for what happens in it. It sees the clip at 360p '
       + 'and hears its sound, about 100 tokens a second; clips up to 5 minutes were tested. It reads only text about '
       + '18 pixels high or more in a 720p frame: for smaller text or other detail, use gemini_stills. Times in its '
-      + 'answers are video time. Give a prompt, or set transcript to true. Paid per request; a saved answer, which '
+      + 'answers are video time. Paid per request; a saved answer, which '
       + 'video_info lists, costs nothing. '
-      + `${downloadNote} ${savedNote}\n\n${transcriptNote}`,
+      + `${downloadNote} ${savedNote}`,
     inputSchema: {
       video,
       start: seconds('Clip start'),
       end: seconds('Clip end'),
-      prompt: z.string().optional().describe('What to ask about the clip, for example what happens when the speaker points at the board'),
-      transcript: z.boolean().optional().describe('Return a transcript of the clip instead of answering a prompt; see Transcripts above'),
+      prompt: z.string().min(1).describe('What to ask about the clip, for example what happens when the speaker points at the board'),
       ...geminiSettings,
       thinking_level: thinkingLevel('medium'),
     },
     annotations: { openWorldHint: true },
-  }, ({ video, start, end, prompt, transcript: transcriptMode, wait, ...settings }) => textResult('gemini', async () => {
+  }, ({ video, start, end, prompt, wait, ...settings }) => textResult('gemini', async () => {
     if (end <= start) throw new Error('end must be after start');
-    if (!transcriptMode && !prompt) throw new Error('Give a prompt, or set transcript to true');
-    const label = `${videoId(video)} ${transcriptMode ? 'transcript' : 'question'} ${start}-${end}s`;
-    return runRequest({ video, start, end, prompt, transcriptMode, ...settings }, label, wait);
+    const label = `${videoId(video)} question ${start}-${end}s`;
+    return runRequest({ video, start, end, prompt, ...settings }, label, wait);
   }));
 
   server.registerTool('transcribe', {
-    description: 'Transcribe the speech of a YouTube video that has no usable captions, with Microsoft\'s MAI-Transcribe '
-      + '2.5, a speech-to-text model: by default the whole video in one request (a 45-minute debate took 19 seconds '
+    description: 'Transcribe the speech of a YouTube video, with a number for each speaker, with Microsoft\'s '
+      + 'MAI-Transcribe 2.5, a speech-to-text model: by default the whole video in one request (a 45-minute debate took 19 seconds '
       + 'and cost $0.076; $0.10 an hour of audio). Give start and end only for part of a video. Paid per request; a '
       + 'saved transcript (speech_START-ENDs_ID.md, which video_info lists) costs nothing. '
       + `${audioNote} ${savedNote}\n\n`
@@ -252,15 +224,19 @@ export function createServer() {
       + 'background speech no one could make out, and the same audio sent again came back with a few words '
       + 'different, so a second request is no check on the first. A misheard word is mostly written as its sound, '
       + 'often not a real word or a near miss (ক্যামেরাব্যান্ড for ক্যামেরাম্যান, "dharm respect" for Hindi '
-      + 'dharmnirpeksh): from the language and the subject you can usually tell the intended word. Judge the words '
-      + 'yourself (also look up names and terms with a web search), give the likely word as your inference without '
-      + 'changing the transcript, and tell the user it is unverified. It writes some regional word forms in the '
+      + 'dharmnirpeksh): from the language and the subject you can usually tell the intended word. Judge the '
+      + 'transcript yourself, against the captions if the video has any. Look for a language or script that does not '
+      + 'fit the title or channel, sentences that do not follow, and words that cannot be what was said there: one that '
+      + 'does not exist, breaks the sentence, comes from the wrong field, or nearly matches a name the discussion is '
+      + 'about. Judge what the words can be, not whether what is said is true: speakers are often wrong or mislead, '
+      + 'and the transcript must keep what they said. Look up the topic\'s names and terms with a web search. Give the '
+      + 'likely word as your inference without changing the transcript, tell the user it is unverified, and if one spot '
+      + 'matters, offer it for them to check. It writes some regional word forms in the '
       + 'standard language (পারব for a speaker\'s পারমু): say so when the speaker\'s own words or dialect matter. '
       + 'On four hard Bengali and Hindi videos it was about as good as YouTube\'s automatic captions, failing '
       + 'differently. It writes fillers, and in '
       + 'mixed speech often each language in its own script. Every word\'s times are kept in NAME.reply.json, which '
-      + 'read_material reads by span, for finding the second a word was said. Use the gemini tool\'s transcript instead when '
-      + 'the user asks, or for a stretch where knowing which words were unclear matters.',
+      + 'read_material reads by span, for finding the second a word was said.',
     inputSchema: {
       video,
       start: seconds('Start; unset is the start of the video').optional(),
@@ -315,12 +291,12 @@ export function createServer() {
 
   server.registerTool('video_material', {
     description: 'One video\'s saved material: Gemini\'s answers, the speech-to-text transcripts of the transcribe '
-      + 'tool, and its kept captions. A name\'s start says which service made it: transcript_, question_ and stills_ '
-      + 'are Gemini\'s, speech_ is the speech-to-text model\'s, captions_ is YouTube\'s. Each is listed with its span, settings, date and state and, once its request '
+      + 'tool, and its kept captions. A name\'s start says which service made it: speech_ is the speech-to-text '
+      + 'model\'s, question_, stills_ and transcript_ (a transcript of a clip, kept) are Gemini\'s, captions_ is '
+      + 'YouTube\'s. Each is listed with its span, settings, date and state and, once its request '
       + 'has ended, its time, finish reason, tokens and cost; then the video\'s kept media; and this server\'s requests '
       + 'for it, including queued ones, ones still getting their media, and ones that failed before anything was sent. '
-      + 'The states are ok; partial, cut off, so do not rely on it; failed, with only its record; and running. A Gemini '
-      + 'transcript marked OLDER prompt was made with an earlier transcript prompt: usable, but tell the user. Use it '
+      + 'The states are ok; partial, cut off, so do not rely on it; failed, with only its record; and running. Use it '
       + 'when video_info lists saved material that may cover the need, to see its details, and after a request started '
       + 'with wait set to false; read one with read_material.',
     inputSchema: { video },
@@ -339,7 +315,9 @@ export function createServer() {
       + 'and/or end, only the part of a timed answer or reply in that span: a transcript\'s or captions\' lines, a '
       + 'Gemini transcript\'s segments, a reply\'s words or caption events. Read a long transcript, and any reply, by '
       + 'span. To find when a word was said, find the passage in the timed transcript, then read the reply\'s words '
-      + 'for those few seconds. Questions, stills and records have no times and are read whole.',
+      + 'for those few seconds. Questions, stills and records have no times and are read whole. In a Gemini transcript '
+      + 'that video_material says marks doubt in its text, {word?} is a best reading of a poor sound, [unclear] sound '
+      + 'that suggests no word, [crosstalk] voices that cannot be followed: keep the marks when you quote it.',
     inputSchema: {
       video,
       name: answerName,

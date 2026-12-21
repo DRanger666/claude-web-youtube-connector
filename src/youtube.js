@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 // Python scripts are found from the working folder.
 export const SKILL_DIR = resolve(process.env.SKILL_DIR ?? join(homedir(), '.claude/skills/work-with-youtube'));
 // The oldest skill commit this connector works with.
-const SKILL_COMMIT = '6328793';
+const SKILL_COMMIT = '6495fa3';
 const update = `update it (commit ${SKILL_COMMIT} or later) and reinstall it`;
 const VIDEO_SCRIPT = join(SKILL_DIR, 'scripts/youtube_video.mjs');
 // Everything about YouTube comes from the skill's youtube_video.mjs: reading
@@ -69,10 +69,10 @@ const python = () => process.env.PYTHON ?? 'python3';
 // A clip is start and end; stills are a list of times instead. The script
 // saves the answer in the store, the one place it is kept; copyAnswer gives
 // the user a copy of it.
-function geminiArgs({ video, start, end, stills, prompt, transcriptMode, allowOverMediaLimit, repeat, ...settings }) {
+function geminiArgs({ video, start, end, stills, prompt, allowOverMediaLimit, repeat, ...settings }) {
   const args = [GEMINI_SCRIPT, '--video-url', videoId(video), '--caller', 'connector'];
   args.push(...(stills ? ['--stills', stills.join(',')] : ['--start', String(start), '--end', String(end)]));
-  args.push(...(transcriptMode ? ['--transcript'] : ['--prompt', prompt]));
+  args.push('--prompt', prompt);
   if (allowOverMediaLimit) args.push('--allow-over-media-limit');
   if (repeat) args.push('--repeat');
   for (const name of GEMINI_SETTINGS) {
@@ -156,8 +156,8 @@ const outdated = (script, said) => new Error(`The installed work-with-youtube sk
 
 // The connector runs whatever version of the skill is installed, so check that
 // its scripts still accept every argument this connector can send. Each kind
-// of request (a Gemini question, transcript or stills, and a speech-to-text
-// transcript) is tried with every setting and one deliberate fault: the script
+// of request (a Gemini question or stills, and a speech-to-text transcript)
+// is tried with every setting and one deliberate fault: the script
 // parses all the arguments, then stops at a check of their values (a clip
 // whose start is after its end; stills with an output limit of 0), before
 // reading the key, downloading, calling a service or writing a record. The
@@ -169,7 +169,6 @@ export async function checkSkillScripts() {
   const clip = { start: 1, end: 0 };
   const checks = [
     [{ ...setting, ...clip, prompt: 'startup check' }, 'Require 0 <= start < end'],
-    [{ ...setting, ...clip, transcriptMode: true }, 'Require 0 <= start < end'],
     [{ ...setting, stills: [1, 2.5], prompt: 'startup check', detail: 'low', max_output_tokens: 0 },
       '--max-output-tokens must be positive'],
   ];

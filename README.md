@@ -4,7 +4,7 @@ A remote MCP server that gives Claude on the web and in the Claude apps the
 YouTube tools that the [`work-with-youtube`](https://github.com/DRanger666/claude-code-youtube-skill)
 skill gives Claude Code: captions in the language spoken in the video; a
 speech-to-text transcript, with speakers, for a video without usable captions;
-and Gemini for what captions cannot give, such as slides or on-screen text.
+and Gemini for what neither gives, such as slides or on-screen text.
 Both models are reached through OpenRouter.
 
 claude.ai can use only connectors it reaches over the internet. This server is
@@ -25,7 +25,7 @@ and Claude on the web behave the same way, and a fix to the skill reaches both.
 |---|---|
 | `video_info` | Title, channel, length, which spoken-language captions exist, and in one line what the store has saved for the video (the skill's `store.py brief`); Claude is asked to call it once when a video first comes up in a chat |
 | `captions` | Spoken-language captions as timestamped paragraphs, for the whole video or a time range; never machine-translated. The first read keeps the whole track in the store, and later reads come from there without asking YouTube |
-| `gemini` | A question, or a transcript, about one clip of a video, sent as 360p video with its sound (or the sound only, for a transcript); the answer is always saved in the store |
+| `gemini` | A question about one clip of a video, sent as 360p video with its sound; the answer is always saved in the store |
 | `transcribe` | A speech-to-text transcript of a video's sound by Microsoft's MAI-Transcribe 2.5, the whole video in one request unless a span is given: lines with video time and a speaker number; no doubt marks, which the tool's description tells Claude; saved in the store like `gemini`'s answers |
 | `gemini_stills` | A question about still frames at the times Claude gives, at the video's full resolution, for text and other detail; saved like `gemini` |
 | `stored_videos` | The videos in the store: title, saved answers, kept media and their size, last use |
@@ -97,16 +97,17 @@ is placed by when Claude needs it:
 
 - **Before choosing a tool: the server's instructions.** Only rules that span
   the tools (those needed from the first call are in the tools' descriptions
-  too), kept short (a test caps them at 2,000 characters): captions first
-  and Gemini only for what they lack; `video_info` once when a video first
+  too), kept short (a test caps them at 2,000 characters): captions first,
+  `transcribe` for speech without them or for who said what, and for anything
+  visual Claude's own browser tool if it has one, Gemini otherwise; `video_info` once when a video first
   comes up, since it shows what is saved; every request is paid and a saved
   answer is not, so use one when it covers the need, and ask for small clips;
   change a failed request rather than repeat it; settings unset at first, changed for a stated reason; `wait:
-  false` for requests in parallel; say what came from Gemini and what remains
-  uncertain; delete only with the user; save only what the user wants kept.
+  false` for requests in parallel; say what came from which model and what
+  remains uncertain; delete only with the user; save only what the user wants kept.
 - **While using a tool: its description and its settings' descriptions.** For
-  example how `gemini` sees and hears a clip, how to ask for a transcript and
-  judge one, how `gemini_stills` reads small text, and what the states in
+  example how `gemini` sees and hears a clip, how to judge a transcript, how
+  `gemini_stills` reads small text, and what the states in
   `video_material` mean.
 - **After a result: the result or the error itself.** The refusal over the
   media limit, "try again in a few minutes" for an overloaded Gemini, the
@@ -169,7 +170,7 @@ passes to Gemini and records with the request:
 
 | Setting | Unset means |
 |---|---|
-| `thinking_level` | the script's default: `medium` for clips and transcripts, `low` for stills |
+| `thinking_level` | the script's default: `medium` for clips, `low` for stills |
 | `max_output_tokens` | the model's own maximum |
 | `model` | the script's default model, an OpenRouter model ID |
 | `detail` (stills only) | `high` |

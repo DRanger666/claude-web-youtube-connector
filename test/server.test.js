@@ -38,7 +38,9 @@ test('lists exactly the YouTube tools and sends the usage rules', async () => {
   assert.deepEqual(tools.map((tool) => tool.name).sort(),
     ['captions', 'copy_answer', 'delete_answer', 'delete_video_media', 'gemini', 'gemini_stills', 'list_files', 'read_file',
       'read_material', 'save_file', 'stored_videos', 'transcribe', 'video_info', 'video_material']);
-  assert.match(client.getInstructions(), /captions first\. For speech in a video without usable\ncaptions, use transcribe/);
+  // One place says which tool to use when; a tool's description speaks of itself.
+  assert.match(client.getInstructions(), /captions first.*\btranscribe\b.*without usable captions,\s+or when it matters who said what/s);
+  assert.match(client.getInstructions(), /anything\s+visual .*Claude in Chrome.*Otherwise use gemini_stills .*gemini for motion/s);
   await client.close();
 });
 
@@ -51,15 +53,17 @@ test('the usage rules are short, and each tool carries its own guidance', async 
   assert.ok(instructions.length <= 2000, `the instructions are ${instructions.length} characters`);
   const { tools } = await client.listTools();
   const describe = (name) => tools.find((tool) => tool.name === name).description;
-  assert.match(describe('gemini'), /\{word\?\}.*\[unclear\].*\[crosstalk\]/s);
-  assert.match(describe('gemini'), /never use low/);
+  // Transcripts have one route, transcribe; saved Gemini ones stay readable.
+  assert.doesNotMatch(describe('gemini'), /transcript/i);
+  assert.ok(!('transcript' in tools.find((tool) => tool.name === 'gemini').inputSchema.properties));
+  assert.doesNotMatch(describe('transcribe'), /Gemini/i);
+  assert.match(describe('read_material'), /\{word\?\}.*\[unclear\].*\[crosstalk\]/s);
   assert.match(describe('gemini_stills'), /T and T\+1/);
-  assert.match(describe('video_material'), /OLDER prompt/);
   for (const name of ['video_material', 'read_material', 'delete_answer']) {
     assert.doesNotMatch(describe(name), /saved Gemini answer/);
     assert.match(describe(name), /speech-to-text/);
   }
-  assert.match(describe('video_material'), /transcript_, question_ and stills_ are Gemini's, speech_ is the speech-to-text model's, captions_ is YouTube's/);
+  assert.match(describe('video_material'), /speech_ is the speech-to-text model's, question_, stills_ and transcript_ .* are Gemini's, captions_ is YouTube's/);
   assert.match(describe('captions'), /keeps the whole track in the store/);
   // One copy of every answer, in the store: no request tool writes a second one.
   for (const tool of tools) {
@@ -69,7 +73,7 @@ test('the usage rules are short, and each tool carries its own guidance', async 
   // Each tool's download note speaks of what that tool downloads.
   assert.doesNotMatch(describe('gemini_stills'), /audio|transcript/i);
   assert.match(describe('gemini_stills'), /Stills are cut from the whole video/);
-  assert.match(describe('gemini'), /A question needs the whole video.*A transcript needs the audio track/s);
+  assert.match(describe('gemini'), /A question needs the whole video/);
   assert.doesNotMatch(describe('gemini'), /stills request|only the audio|never the video/);
   // Each setting speaks of its own tool's service and default, not another's.
   const field = (name, key) => tools.find((tool) => tool.name === name).inputSchema.properties[key].description;
