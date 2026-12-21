@@ -285,9 +285,23 @@ Code signed in with the same account.
 
 The connector answers only while its computer is on, awake and online. A laptop
 that sleeps on battery, or when its lid closes, takes the connector with it, so
-check the power settings. When Claude says the connector cannot be reached,
-that is the likely cause; `/health` answers `awake` when it is reachable, which
-you can check from a phone.
+check the power settings.
+
+It also needs the computer to stay signed in to Tailscale. A device's Tailscale
+key expires, after 180 days by default, and the public address stops working
+until you sign in again, although the connector itself keeps running. To renew
+the key, run `tailscale up` and open the link it prints. To keep it from
+expiring, choose **Disable Key Expiry** in the machine's menu in Tailscale's
+admin console; the key then works until you remove the machine, so a copy of it
+would too.
+
+When Claude says the connector cannot be reached, check these in turn:
+
+- `curl http://127.0.0.1:8790/health` on the computer answers `awake` when the
+  connector is running.
+- `tailscale status` says `Logged out` when the key has expired.
+- `/health` at the public address, opened from a phone, answers `awake` when
+  the connector is reachable.
 
 ## Sign-in and what is exposed
 
