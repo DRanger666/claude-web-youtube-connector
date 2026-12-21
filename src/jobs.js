@@ -42,7 +42,7 @@ function releaseSlot() {
 // caller may be gone.
 export function startJob(request, label) {
   // What a first request on the video downloads before the answer is named:
-  // a transcript only the audio track, a question or stills the whole video.
+  // a transcript only the audio track, a question the whole video.
   const media = request.speech ? 'audio' : 'video';
   const job = { video: videoId(request.video), label, state: 'running', since: now(), path: null, media };
   jobs.push(job);

@@ -36,11 +36,11 @@ test('lists exactly the YouTube tools and sends the usage rules', async () => {
   const client = await connect();
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((tool) => tool.name).sort(),
-    ['captions', 'copy_answer', 'delete_answer', 'delete_video_media', 'gemini', 'gemini_stills', 'list_files', 'read_file',
-      'read_material', 'save_file', 'stored_videos', 'transcribe', 'video_info', 'video_material']);
+    ['captions', 'copy_answer', 'delete_answer', 'delete_video_media', 'gemini', 'list_files', 'read_file',
+      'read_material', 'save_file', 'stills', 'stored_videos', 'transcribe', 'video_info', 'video_material']);
   // One place says which tool to use when; a tool's description speaks of itself.
-  assert.match(client.getInstructions(), /captions first.*\btranscribe\b.*without usable captions,\s+or when it matters who said what/s);
-  assert.match(client.getInstructions(), /anything\s+visual .*Claude in Chrome.*Otherwise use gemini_stills .*gemini for motion/s);
+  assert.match(client.getInstructions(), /captions first.*\btranscribe\b.*without usable captions, or when it\s+matters who said what/s);
+  assert.match(client.getInstructions(), /look yourself: stills.*ask\s+gemini for a visual overview.*If Gemini is unavailable.*captions or\s+transcript.*only gemini can\s+see/s);
   await client.close();
 });
 
@@ -58,12 +58,12 @@ test('the usage rules are short, and each tool carries its own guidance', async 
   assert.ok(!('transcript' in tools.find((tool) => tool.name === 'gemini').inputSchema.properties));
   assert.doesNotMatch(describe('transcribe'), /Gemini/i);
   assert.match(describe('read_material'), /\{word\?\}.*\[unclear\].*\[crosstalk\]/s);
-  assert.match(describe('gemini_stills'), /T and T\+1/);
+  assert.match(describe('gemini'), /T and T\+1/);
   for (const name of ['video_material', 'read_material', 'delete_answer']) {
     assert.doesNotMatch(describe(name), /saved Gemini answer/);
     assert.match(describe(name), /speech-to-text/);
   }
-  assert.match(describe('video_material'), /speech_ is the speech-to-text model's, question_, stills_ and transcript_ .* are Gemini's, captions_ is YouTube's/);
+  assert.match(describe('video_material'), /speech_ is the speech-to-text model's, question_, transcript_ and stills_ .* are Gemini's, captions_ is YouTube's/);
   assert.match(describe('captions'), /keeps the whole track in the store/);
   // One copy of every answer, in the store: no request tool writes a second one.
   for (const tool of tools) {
@@ -71,8 +71,9 @@ test('the usage rules are short, and each tool carries its own guidance', async 
   }
   assert.match(describe('captions'), /translate them yourself/);
   // Each tool's download note speaks of what that tool downloads.
-  assert.doesNotMatch(describe('gemini_stills'), /audio|transcript/i);
-  assert.match(describe('gemini_stills'), /Stills are cut from the whole video/);
+  assert.doesNotMatch(describe('stills'), /audio|transcript|Gemini/i);
+  assert.match(describe('stills'), /Stills are cut from the whole video/);
+  assert.match(describe('stills'), /save_file a note with the video's ID/);
   assert.match(describe('gemini'), /A question needs the whole video/);
   assert.doesNotMatch(describe('gemini'), /stills request|only the audio|never the video/);
   // Each setting speaks of its own tool's service and default, not another's.
@@ -81,8 +82,6 @@ test('the usage rules are short, and each tool carries its own guidance', async 
   assert.match(field('transcribe', 'wait'), /when the speech-to-text service is busy/);
   assert.match(field('gemini', 'wait'), /when Gemini is busy/);
   assert.match(field('gemini', 'thinking_level'), /Unset is medium\./);
-  assert.match(field('gemini_stills', 'thinking_level'), /Unset is low\./);
-  assert.doesNotMatch(field('gemini_stills', 'thinking_level'), /medium/);
   assert.ok(!('thinking_level' in tools.find((tool) => tool.name === 'transcribe').inputSchema.properties));
   assert.match(describe('transcribe'), /numbered by the model, not named/);
   assert.match(describe('transcribe'), /marks no doubt/);

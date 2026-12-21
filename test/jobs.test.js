@@ -2,6 +2,7 @@
 // fake in place of the skill's scripts: the prompt says how long a request
 // takes and how it ends, so no money is spent and nothing is downloaded.
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -114,14 +115,38 @@ test('settings chosen by Claude reach the script, and its summary comes back', a
   assert.match(text, /\nrequest fake ok; --caller connector --start 0 --end 60 --allow-over-media-limit --repeat --model gemini-test --thinking-level low --max-output-tokens 30000 --note dense speech$/);
 });
 
-test('stills go to the script as times instead of a clip, with their detail', async () => {
-  const stills = (extra) => call('gemini_stills', { video: 'DStYkSO4Cc0', times: [2532.5, 2531], prompt: '0 ok', ...extra });
-  assert.match(await stills({}), new RegExp(String.raw`^Answer for: 0 ok\nSaved in the store as ${NAME}\n`
-    + String.raw`request fake ok; --caller connector --stills 2532\.5,2531$`));
-  assert.match(await stills({ detail: 'low', thinking_level: 'medium' }),
-    /\nrequest fake ok; --caller connector --stills 2532\.5,2531 --thinking-level medium --detail low$/);
-  const refused = await client.callTool({ name: 'gemini_stills', arguments: { video: 'DStYkSO4Cc0', times: [], prompt: 'x' } });
-  assert.equal(refused.isError, true);
+test('stills come back as pictures, each after its time, and their files are deleted', async () => {
+  const result = await client.callTool({ name: 'stills', arguments: { video: 'DStYkSO4Cc0', times: [2531, 2532.5] } });
+  const jpeg = (text) => ({ type: 'image', data: Buffer.from(text).toString('base64'), mimeType: 'image/jpeg' });
+  assert.deepEqual(result.content, [
+    { type: 'text', text: 'Still at [2531]' }, jpeg('frame 2531'),
+    { type: 'text', text: 'Still at [2532.5]' }, jpeg('frame 2532.5'),
+  ]);
+  const calls = async () => (await readFile(join(process.env.YOUTUBE_STORE, 'stills-calls'), 'utf8')).trimEnd().split('\n');
+  const [, times, folder, allowed] = (await calls()).at(-1).split(' ');
+  assert.deepEqual([times, existsSync(folder), allowed], ['2531,2532.5', false, undefined]);
+  // An ID can start with -, and the limit is passed only when asked.
+  await client.callTool({ name: 'stills', arguments: { video: '-aaaaaaaaaa', times: [5], allow_over_media_limit: true } });
+  assert.match((await calls()).at(-1), /^-aaaaaaaaaa 5 \S+ allowed$/);
+});
+
+test('stills refused by the script or the limits say why', async () => {
+  const late = await client.callTool({ name: 'stills', arguments: { video: 'DStYkSO4Cc0', times: [99999] } });
+  assert.equal(late.isError, true);
+  assert.equal(late.content[0].text, 'Stills at 99999s are past the end of the video (2732s)');
+  for (const times of [[], Array.from({ length: 21 }, (_, i) => i)]) {
+    assert.equal((await client.callTool({ name: 'stills', arguments: { video: 'DStYkSO4Cc0', times } })).isError, true);
+  }
+});
+
+test('stills whose download outlasts the call say to call again', async () => {
+  assert.match(await call('stills', { video: 'DStYkSO4Cc0', times: [777] }),
+    /^No stills yet: the video is still being downloaded after 1 seconds\. .*call stills again with the same times/);
+});
+
+test('a video whose ID starts with - can be asked about and transcribed', async () => {
+  assert.match(await call('gemini', { video: '-aaaaaaaaaa', start: 0, end: 60, prompt: '0 ok' }), /^Answer for: 0 ok\n/);
+  assert.match(await call('transcribe', { video: '-aaaaaaaaaa' }), /S0: words\n/);
 });
 
 test('the store is listed, and media and answers are deleted with the ID after --', async () => {

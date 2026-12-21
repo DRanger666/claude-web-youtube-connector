@@ -4,8 +4,8 @@ A remote MCP server that gives Claude on the web and in the Claude apps the
 YouTube tools that the [`work-with-youtube`](https://github.com/DRanger666/claude-code-youtube-skill)
 skill gives Claude Code: captions in the language spoken in the video; a
 speech-to-text transcript, with speakers, for a video without usable captions;
-and Gemini for what neither gives, such as slides or on-screen text.
-Both models are reached through OpenRouter.
+still frames, such as slides or on-screen text, for Claude to look at itself;
+and Gemini, which can watch a clip. Both models are reached through OpenRouter.
 
 claude.ai can use only connectors it reaches over the internet. This server is
 meant to run on your own computer, published through Tailscale Funnel, rather
@@ -15,8 +15,8 @@ often blocks caption requests from data centers. The cost is that the
 connector works only while that computer is on and awake.
 
 The server adds no YouTube or Gemini logic of its own. It runs the installed
-skill's `scripts/youtube_video.mjs`, `scripts/gemini_video.py`,
-`scripts/transcribe.py` and `scripts/store.py`, so Claude Code
+skill's `scripts/youtube_video.mjs`, `scripts/stills.py`,
+`scripts/gemini_video.py`, `scripts/transcribe.py` and `scripts/store.py`, so Claude Code
 and Claude on the web behave the same way, and a fix to the skill reaches both.
 
 ## Tools
@@ -27,7 +27,7 @@ and Claude on the web behave the same way, and a fix to the skill reaches both.
 | `captions` | Spoken-language captions as timestamped paragraphs, for the whole video or a time range; never machine-translated. The first read keeps the whole track in the store, and later reads come from there without asking YouTube |
 | `gemini` | A question about one clip of a video, sent as 360p video with its sound; the answer is always saved in the store |
 | `transcribe` | A speech-to-text transcript of a video's sound by Microsoft's MAI-Transcribe 2.5, the whole video in one request unless a span is given: lines with video time and a speaker number; no doubt marks, which the tool's description tells Claude; saved in the store like `gemini`'s answers |
-| `gemini_stills` | A question about still frames at the times Claude gives, at the video's full resolution, for text and other detail; saved like `gemini` |
+| `stills` | The frames at the times Claude gives, up to 20 in a call, as pictures in the chat, at the video's kept resolution (720p for most): Claude looks at them itself, so it is free; nothing is saved |
 | `stored_videos` | The videos in the store: title, saved answers, kept media and their size, last use |
 | `video_material` | One video's saved answers (span, settings, date, state, and how each finished request ended) and kept media, and this server's requests for it |
 | `read_material` | One saved answer, its record, or its reply (a transcript's every word's times, the caption events); with `start`/`end`, only the part of a timed one in that span |
@@ -56,7 +56,8 @@ and the audio track for a question or stills. Only one download runs at a time,
 for Claude Code and the connector together. The download runs inside the
 request's job, so a first request on a long video can take minutes (about 2.5
 for 78 minutes); the `wait` setting's description tells Claude to start it with
-`wait: false`. A download has no time limit while it is receiving data: the
+`wait: false`. `stills` has no job: a call that a download outlasts says so, the
+download goes on, and Claude calls again. A download has no time limit while it is receiving data: the
 skill stops it only when nothing has arrived for 2 minutes (see the skill's
 README, "Media"). A job's own limit is 3 hours, a backstop against a hung
 process only, set well above what a long video's download takes.
@@ -98,8 +99,9 @@ is placed by when Claude needs it:
 - **Before choosing a tool: the server's instructions.** Only rules that span
   the tools (those needed from the first call are in the tools' descriptions
   too), kept short (a test caps them at 2,000 characters): captions first,
-  `transcribe` for speech without them or for who said what, and for anything
-  visual Claude's own browser if it has one, Gemini otherwise; `video_info`
+  `transcribe` for speech without them or for who said what; for what is shown,
+  `stills`, at times found by a `gemini` overview or, without Gemini, from what
+  is said, and only Gemini for motion; `video_info`
   once when a video first comes up, since it shows what is saved; every request
   is paid and a saved answer is not, so use one when it covers the need, and
   ask for small clips; change a failed request rather than repeat it; settings
@@ -108,7 +110,7 @@ is placed by when Claude needs it:
   only with the user; save only what the user wants kept.
 - **While using a tool: its description and its settings' descriptions.** For
   example how `gemini` sees and hears a clip, how to judge a transcript, how
-  `gemini_stills` reads small text, and what the states in
+  small a text can be read in `stills`, and what the states in
   `video_material` mean.
 - **After a result: the result or the error itself.** The refusal over the
   media limit, "try again in a few minutes" for an overloaded Gemini, the
@@ -140,7 +142,7 @@ skill's script saves its answer in the store:
   cannot show: requests still queued here, and ones that failed before reaching
   Gemini, such as a download refused over the media limit, with the whole
   error, which for that refusal lists the kept videos to choose from.
-- An identical request (same video, span or stills, prompt and settings) sent
+- An identical request (same video, span, prompt and settings) sent
   while one is running, from here or from Claude Code, waits for it and returns
   its answer; `repeat` sends it anyway.
 - Jobs end if the server restarts. The store marks a running request with its
@@ -166,15 +168,14 @@ skill's script saves its answer in the store:
 
 ## Gemini settings
 
-`gemini` and `gemini_stills` take optional settings, which the skill's script
-passes to Gemini and records with the request:
+`gemini` takes optional settings, which the skill's script passes to Gemini and
+records with the request:
 
 | Setting | Unset means |
 |---|---|
-| `thinking_level` | the script's default: `medium` for clips, `low` for stills |
+| `thinking_level` | the script's default, `medium` |
 | `max_output_tokens` | the model's own maximum |
 | `model` | the script's default model, an OpenRouter model ID |
-| `detail` (stills only) | `high` |
 | `note` | no note; otherwise Claude's reason for its settings, kept in the record |
 | `allow_over_media_limit` | the kept-media limit applies; set only after the user agrees |
 | `repeat` | an identical running request is waited for and its answer returned |
@@ -186,7 +187,7 @@ together from what the results report.
 
 ## Requirements
 
-- The `work-with-youtube` skill, commit `6495fa3` or later, installed by
+- The `work-with-youtube` skill, commit `8a70557` or later, installed by
   following its README, with everything listed in the Requirements section of
   its [`SKILL.md`](https://github.com/DRanger666/claude-code-youtube-skill/blob/main/SKILL.md#requirements)
   (Linux, its programs, the OpenRouter key, network), except the YouTube Data
@@ -207,14 +208,15 @@ what makes it a claude.ai server: the tools and what they tell Claude, sign-in,
 the folder for saved files, and the queue of requests.
 
 The connector runs the skill as installed, not a copy of its own, so an update
-to the skill reaches it at once, and the two must agree on the Gemini script's
-arguments and on the lines it writes to stderr, and on the functions
-`youtube_video.mjs` exports, which the server checks for when it starts. At startup the server runs that
-Gemini script with every argument it can send and one deliberate fault (an
-empty clip; stills with an output limit of 0), which the script rejects after
-reading the arguments and before doing anything else, does the same with
-`transcribe.py` (an empty span), and asks the store script for its help text. If the
-script rejects an argument instead, the server refuses to start and says which;
+to the skill reaches it at once, and the two must agree on the scripts'
+arguments, on the lines they write to stderr, on the lines `stills.py` prints
+for its pictures, and on the functions `youtube_video.mjs` exports, which the
+server checks for when it starts. At startup the server runs `gemini_video.py`,
+`transcribe.py` and `stills.py`, each with every argument it can send and one
+deliberate fault (an empty clip, an empty span, something that is not a video),
+which the script rejects after reading the arguments and before doing anything
+else, and asks the store script for its help text. If a script rejects an
+argument instead, the server refuses to start and says which;
 the service log shows it. `npm test` runs the same check.
 
 This coupling across two repositories is a deliberate, temporary shortcut,

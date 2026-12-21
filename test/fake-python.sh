@@ -1,5 +1,5 @@
 #!/bin/sh
-# Stands in for "python3 SCRIPT ..." in tests, for both of the skill's scripts.
+# Stands in for "python3 SCRIPT ..." in tests, for the skill's Python scripts.
 #
 # store.py: "list" prints one video; "read -- ID NAME" prints an answer from
 # the test store; "copy [--overwrite] -- ID NAME FILE" copies one, refusing an
@@ -41,6 +41,33 @@ case $1 in
     esac
     exit 0 ;;
 esac
+# stills.py: writes "frame TIME" for each time into --folder and prints its time
+# and path; time 777 takes 4 seconds first, as a download does, and time 99999
+# is past the end. It leaves a line per call in the test store's stills-calls.
+case $1 in
+  */stills.py)
+    shift
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --video-url=*) id=${1#*=} ;;
+        --times) times=$2; shift ;;
+        --folder) folder=$2; shift ;;
+        --allow-over-media-limit) allowed=" allowed" ;;
+        *) echo "stills.py: error: unrecognized arguments: $1" >&2; exit 2 ;;
+      esac
+      shift
+    done
+    echo "$id $times $folder$allowed" >> "$YOUTUBE_STORE/stills-calls"
+    case $times in
+      777) sleep 4 ;;
+      99999) echo "Stills at 99999s are past the end of the video (2732s)" >&2; exit 1 ;;
+    esac
+    for time in $(echo "$times" | tr , ' '); do
+      printf 'frame %s' "$time" > "$folder/still_${time}s.jpg"
+      echo "[$time] $folder/still_${time}s.jpg"
+    done
+    exit 0 ;;
+esac
 # transcribe.py: names a speech answer, logs an attempt and a summary naming
 # the arguments it was given, and saves the transcript; a note "fail" fails.
 case $1 in
@@ -48,6 +75,8 @@ case $1 in
     shift
     settings=""
     while [ $# -gt 0 ]; do
+      # --option=value is read as --option value.
+      case $1 in --*=*) value=${1#*=}; name=${1%%=*}; shift; set -- "$name" "$value" "$@" ;; esac
       case $1 in
         --video-url) id=$2; shift ;;
         --output) echo "transcribe.py: error: unrecognized arguments: --output" >&2; exit 2 ;;
@@ -73,12 +102,14 @@ esac
 shift
 settings=""
 while [ $# -gt 0 ]; do
+  # --option=value is read as --option value.
+  case $1 in --*=*) value=${1#*=}; name=${1%%=*}; shift; set -- "$name" "$value" "$@" ;; esac
   case $1 in
     --video-url) id=${2##*=}; shift ;;
     --output) echo "gemini_video.py: error: unrecognized arguments: --output" >&2; exit 2 ;;
     --prompt) prompt=$2; shift ;;
     --allow-over-media-limit|--repeat) settings="$settings $1" ;;
-    --caller|--model|--thinking-level|--max-output-tokens|--note|--stills|--detail|--start|--end) settings="$settings $1 $2"; shift ;;
+    --caller|--model|--thinking-level|--max-output-tokens|--note|--start|--end) settings="$settings $1 $2"; shift ;;
   esac
   shift
 done

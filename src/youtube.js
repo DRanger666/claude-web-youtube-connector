@@ -1,7 +1,8 @@
 // YouTube and Gemini access, reusing the work-with-youtube skill's scripts so
 // that Claude Code and this connector share one implementation.
 import { execFile } from 'node:child_process';
-import { homedir } from 'node:os';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { createInterface } from 'node:readline';
 import { join, resolve } from 'node:path';
 
@@ -9,7 +10,7 @@ import { join, resolve } from 'node:path';
 // Python scripts are found from the working folder.
 export const SKILL_DIR = resolve(process.env.SKILL_DIR ?? join(homedir(), '.claude/skills/work-with-youtube'));
 // The oldest skill commit this connector works with.
-const SKILL_COMMIT = '6495fa3';
+const SKILL_COMMIT = '8a70557';
 const update = `update it (commit ${SKILL_COMMIT} or later) and reinstall it`;
 const VIDEO_SCRIPT = join(SKILL_DIR, 'scripts/youtube_video.mjs');
 // Everything about YouTube comes from the skill's youtube_video.mjs: reading
@@ -27,6 +28,7 @@ if (missing.length > 0) {
 const GEMINI_SCRIPT = join(SKILL_DIR, 'scripts/gemini_video.py');
 const STORE_SCRIPT = join(SKILL_DIR, 'scripts/store.py');
 const TRANSCRIBE_SCRIPT = join(SKILL_DIR, 'scripts/transcribe.py');
+const STILLS_SCRIPT = join(SKILL_DIR, 'scripts/stills.py');
 // A backstop against a hung process, not a limit on work: the skill stops a
 // download only when it stalls (no bytes for 2 minutes), so a long video's
 // download may take as long as it needs. A store command can wait this long
@@ -61,34 +63,36 @@ export async function describeVideo(video) {
 export const transcript = (video, start, end) => youtube.captions(video, start, end, CALLER);
 
 // Settings the caller may choose; the script holds their defaults and records
-// what was sent. detail is for stills only.
-export const GEMINI_SETTINGS = ['model', 'thinking_level', 'max_output_tokens', 'note', 'detail'];
+// what was sent.
+export const GEMINI_SETTINGS = ['model', 'thinking_level', 'max_output_tokens', 'note'];
 
 const python = () => process.env.PYTHON ?? 'python3';
 
-// A clip is start and end; stills are a list of times instead. The script
-// saves the answer in the store, the one place it is kept; copyAnswer gives
-// the user a copy of it.
-function geminiArgs({ video, start, end, stills, prompt, allowOverMediaLimit, repeat, ...settings }) {
-  const args = [GEMINI_SCRIPT, '--video-url', videoId(video), '--caller', 'connector'];
-  args.push(...(stills ? ['--stills', stills.join(',')] : ['--start', String(start), '--end', String(end)]));
-  args.push('--prompt', prompt);
+// An option and its value in one argument, since a value that starts with -,
+// as some video IDs do, would read as another option.
+const option = (name, value) => `--${name}=${value}`;
+
+// A question about a clip. The script saves the answer in the store, the one
+// place it is kept; copyAnswer gives the user a copy of it.
+function geminiArgs({ video, start, end, prompt, allowOverMediaLimit, repeat, ...settings }) {
+  const args = [GEMINI_SCRIPT, option('video-url', videoId(video)), '--caller', 'connector',
+    '--start', String(start), '--end', String(end), option('prompt', prompt)];
   if (allowOverMediaLimit) args.push('--allow-over-media-limit');
   if (repeat) args.push('--repeat');
   for (const name of GEMINI_SETTINGS) {
-    if (settings[name] !== undefined) args.push(`--${name.replaceAll('_', '-')}`, String(settings[name]));
+    if (settings[name] !== undefined) args.push(option(name.replaceAll('_', '-'), settings[name]));
   }
   return args;
 }
 
 // A speech-to-text transcript: the whole video unless start or end is given.
 function transcribeArgs({ video, start, end, allowOverMediaLimit, repeat, note }) {
-  const args = [TRANSCRIBE_SCRIPT, '--video-url', videoId(video), '--caller', 'connector'];
+  const args = [TRANSCRIBE_SCRIPT, option('video-url', videoId(video)), '--caller', 'connector'];
   if (start !== undefined) args.push('--start', String(start));
   if (end !== undefined) args.push('--end', String(end));
   if (allowOverMediaLimit) args.push('--allow-over-media-limit');
   if (repeat) args.push('--repeat');
-  if (note !== undefined) args.push('--note', note);
+  if (note !== undefined) args.push(option('note', note));
   return args;
 }
 
@@ -113,6 +117,32 @@ export function runScript(request, onLog = () => {}) {
       (error, stdout, stderr) => (error ? reject(new Error(scriptError(stderr, error.message))) : resolve(stdout.trim())));
     createInterface({ input: child.stderr }).on('line', onLog);
   });
+}
+
+// Still frames of a video as JPEG pictures, in time order: [{ time, jpeg }],
+// jpeg in base64. The skill's script downloads the video first if it is not
+// kept, cuts the frames into a folder made for this call, and prints
+// "[MM:SS] PATH" for each; the folder is deleted once they are read. onLog
+// gets the script's stderr lines, such as that it waits for another download.
+const stillsArgs = (id, times, folder, allowOverMediaLimit) => [STILLS_SCRIPT, option('video-url', id), '--times', times.join(','),
+  '--folder', folder, ...(allowOverMediaLimit ? ['--allow-over-media-limit'] : [])];
+
+export async function cutStills(video, times, allowOverMediaLimit, onLog = () => {}) {
+  const id = videoId(video);
+  const folder = await mkdtemp(join(tmpdir(), 'youtube-stills-'));
+  try {
+    const listed = await new Promise((resolve, reject) => {
+      const child = execFile(python(), stillsArgs(id, times, folder, allowOverMediaLimit), { timeout: JOB_TIMEOUT_MS },
+        (error, stdout, stderr) => (error ? reject(new Error(String(stderr).trim() || error.message)) : resolve(stdout.trim())));
+      createInterface({ input: child.stderr }).on('line', onLog);
+    });
+    return await Promise.all(listed.split('\n').map(async (line) => {
+      const [, time, path] = line.match(/^\[([\d:.]+)\] (.+)$/);
+      return { time, jpeg: (await readFile(path)).toString('base64') };
+    }));
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 }
 
 // The store: the skill's store script lists the videos, shows and reads a
@@ -156,34 +186,29 @@ const outdated = (script, said) => new Error(`The installed work-with-youtube sk
 
 // The connector runs whatever version of the skill is installed, so check that
 // its scripts still accept every argument this connector can send. Each kind
-// of request (a Gemini question or stills, and a speech-to-text transcript)
-// is tried with every setting and one deliberate fault: the script
-// parses all the arguments, then stops at a check of their values (a clip
-// whose start is after its end; stills with an output limit of 0), before
-// reading the key, downloading, calling a service or writing a record. The
+// of request (a Gemini question, a speech-to-text transcript, stills) is tried
+// with every setting and one deliberate fault: the script parses all the
+// arguments, then stops at a check of their values (a clip whose start is
+// after its end; stills of something that is not a video), before reading the
+// key, downloading, calling a service or writing a record. The
 // store script must name its commands and read's span. Any other answer means
 // the installed skill and this connector disagree.
 export async function checkSkillScripts() {
   const setting = { video: 'DStYkSO4Cc0', model: 'gemini-check', thinking_level: 'medium',
     max_output_tokens: 1, note: 'startup check', allowOverMediaLimit: true, repeat: true };
-  const clip = { start: 1, end: 0 };
-  const checks = [
-    [{ ...setting, ...clip, prompt: 'startup check' }, 'Require 0 <= start < end'],
-    [{ ...setting, stills: [1, 2.5], prompt: 'startup check', detail: 'low', max_output_tokens: 0 },
-      '--max-output-tokens must be positive'],
-  ];
-  for (const [request, refusal] of checks) {
-    const stderr = await new Promise((resolve) => {
-      execFile(python(), geminiArgs(request), { timeout: 30_000 }, (error, stdout, stderr) => resolve(String(stderr)));
-    });
-    if (!stderr.includes(refusal)) throw outdated(GEMINI_SCRIPT, stderr);
-  }
   const speech = { video: 'DStYkSO4Cc0', start: 1, end: 0, allowOverMediaLimit: true, repeat: true,
     note: 'startup check' };
-  const said = await new Promise((resolve) => {
-    execFile(python(), transcribeArgs(speech), { timeout: 30_000 }, (error, stdout, stderr) => resolve(String(stderr)));
-  });
-  if (!said.includes('Require start < end')) throw outdated(TRANSCRIBE_SCRIPT, said);
+  const checks = [
+    [geminiArgs({ ...setting, start: 1, end: 0, prompt: 'startup check' }), 'Require 0 <= start < end'],
+    [transcribeArgs(speech), 'Require start < end'],
+    [stillsArgs('startup check', [1, 2.5], tmpdir(), true), 'Not a YouTube video link or ID: startup check'],
+  ];
+  for (const [args, refusal] of checks) {
+    const said = await new Promise((resolve) => {
+      execFile(python(), args, { timeout: 30_000 }, (error, stdout, stderr) => resolve(String(stderr)));
+    });
+    if (!said.includes(refusal)) throw outdated(args[0], said);
+  }
   // The store script's help names its commands; asking for it changes nothing.
   const help = await new Promise((resolve) => {
     execFile(python(), [STORE_SCRIPT, '--help'], { timeout: 30_000 }, (error, stdout, stderr) => resolve(`${stdout}${stderr}`));

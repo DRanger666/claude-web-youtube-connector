@@ -12,7 +12,7 @@ import { PassphraseProvider } from './auth.js';
 import { FILES_DIR, insidePath, listFiles, readText, writeText } from './files.js';
 import { MAX_RUNNING, fileName, jobsFor, startJob } from './jobs.js';
 import {
-  checkSkillScripts, copyAnswer, deleteAnswer, deleteVideoMedia, describeVideo, readMaterial, storedVideos, transcript,
+  checkSkillScripts, copyAnswer, cutStills, deleteAnswer, deleteVideoMedia, describeVideo, readMaterial, storedVideos, transcript,
   videoId, videoMaterial,
 } from './youtube.js';
 
@@ -35,40 +35,45 @@ const WAIT_SECONDS = Number(process.env.WAIT_SECONDS ?? 200);
 // or its error.
 const INSTRUCTIONS = `YouTube tools that run on the user's own computer.
 
-For each video, use captions first, usually enough for what was said. Use
-transcribe (a speech-to-text model, cheap) for speech without usable captions,
-or when it matters who said what, which captions do not tell. For anything
-visual (slides, a board, on-screen text, what happens), look yourself if you
-have a browser, such as Claude in Chrome: pause the video at that moment and
-take a screenshot; it is free. Otherwise use gemini_stills for careful
-looking, gemini for motion.
+For what was said, use captions first, usually enough. Use transcribe (a
+speech-to-text model, cheap) for speech without usable captions, or when it
+matters who said what, which captions do not tell.
+
+For what is shown (slides, a board, on-screen text), look yourself: stills
+gives you the frames at the times you choose, free. To find the times, ask
+gemini for a visual overview of the stretch: it watches clips, which you
+cannot. If Gemini is unavailable, work them out from the captions or
+transcript. What moves, or happens between frames, only gemini can see:
+without it, say what stills cannot settle.
 
 - When a video first comes up in a chat, call video_info once: it also says
-  what is saved for the video.
-- transcribe, gemini and gemini_stills are paid from the user's OpenRouter
-  balance; a saved answer costs nothing: use one when it covers the need. Ask
-  Gemini about the clip or stills you need, not a whole video: start with one
-  short clip, and size the next from its result.
+  what is saved for it.
+- transcribe and gemini are paid from the user's OpenRouter balance; a saved
+  answer is free: use one when it covers the need. Ask Gemini about a clip,
+  not a whole video: start with a short one, and size the next from its result.
 - If a request fails, change it rather than sending it again, unless its error
   says to try again.
 - Leave Gemini's settings unset at first. Change one only for a reason a
   result gave you, tell the user what and why, and put the reason in note.
 - Tool calls run one at a time. To run several requests at once, set wait
-  to false on each, then collect the answers through video_material.
+  to false, then collect the answers through video_material.
 - Gemini and the speech-to-text model can be wrong without saying so. Say what
   came from which, and tell the user what remains uncertain. Cite captions with
   their timestamped links, and say when only part of a video was processed.
 - Delete kept media or saved answers only when the user asks or agrees.
-- Everything a request gives (captions too) is kept in the store, once. The
-  user's own folder is the store's files/: put files there only when they
-  ask (copy_answer copies a saved answer, save_file writes your notes);
-  read_file reads what they put there. ${FILES_DIR}`;
+- The store keeps answers, transcripts and captions, once each. The user's
+  own folder in it is files/: put files there only when they ask (copy_answer
+  copies an answer, save_file writes your notes). ${FILES_DIR}`;
 
 const video = z.string().describe('YouTube URL or 11-character video ID');
 const answerName = z.string().describe('The answer\'s name as video_material shows it; that name followed by .record.json for its '
   + 'record, or by .reply.json for the service\'s whole reply (a transcript\'s every word\'s times, or YouTube\'s caption events)');
 const overwrite = z.boolean().optional().describe('Replace the file if it already exists');
 const seconds = (what) => z.number().int().min(0).describe(`${what}, in seconds from the start of the video`);
+
+// The most stills in one call: claude.ai passed on 20 pictures whole in one
+// result, and more was not tried (experiments 2026-12-22-claude-reads-frames).
+const MAX_STILLS = 20;
 
 const short = (text) => (text.length > 300 ? `${text.slice(0, 300)}...` : text);
 
@@ -81,19 +86,17 @@ const waitSetting = (service) => z.boolean().optional().describe(`Wait up to ${W
   + `can take minutes: a first one on a video downloads its media first, and when ${service} is busy or unreachable the `
   + 'server waits and tries again, five attempts in all over about a minute and a half');
 
-// How much Gemini thinks; unset is the level tests found best for the tool.
-const thinkingLevel = (unset) => z.enum(['low', 'medium', 'high', 'xhigh']).optional()
-  .describe(`How much Gemini reasons before answering; thinking counts against the output limit and is billed as output. `
-    + `Unset is ${unset}. If an answer stopped at MAX_TOKENS with most of its output spent thinking, a lower level may `
-    + 'fit; if Gemini misread a clip, a higher one may help. Not every model accepts every level');
-
-// Every tool whose request can download media takes this.
+// Every tool that can download media takes this.
 const allowOverMediaLimit = z.boolean().optional()
   .describe('Allow this one download past the store\'s kept-media limit. Set it only after the user has seen the kept videos the refusal lists and agrees');
 
-// Settings every Gemini tool takes.
+// What the gemini tool takes besides the clip and the question.
 const geminiSettings = {
   wait: waitSetting('Gemini'),
+  thinking_level: z.enum(['low', 'medium', 'high', 'xhigh']).optional()
+    .describe('How much Gemini reasons before answering; thinking counts against the output limit and is billed as output. '
+      + 'Unset is medium. If an answer stopped at MAX_TOKENS with most of its output spent thinking, a lower level may '
+      + 'fit; if Gemini misread a clip, a higher one may help. Not every model accepts every level'),
   max_output_tokens: z.number().int().positive().optional()
     .describe('Cap on thinking plus answer tokens. Unset means the model maximum; set it only to cap what one request can cost'),
   model: z.string().optional().describe('OpenRouter model ID. Unset uses the default; change it only with the user'),
@@ -137,25 +140,28 @@ async function runRequest(request, label, wait) {
 }
 
 // What each kind of request downloads, said for that kind alone: a question
-// works on the video, stills on the video, a transcript on its audio track.
+// and stills work on the video, a transcript on its audio track.
 const downloadNote = 'A question needs the whole video, downloaded to this computer once, the first time it is needed, '
   + 'which takes minutes on a long one (about 2.5 for 78 minutes); later requests on it start at once.';
 const stillsDownloadNote = 'Stills are cut from the whole video, which is downloaded to this computer once, the first time '
-  + 'it is needed; that takes minutes on a long one (about 2.5 for 78 minutes), and later requests on it start at once.';
+  + 'it is needed; that takes minutes on a long one (about 2.5 for 78 minutes), and later stills of it come at once.';
 const audioNote = 'The first request on a video downloads its audio track to this computer once (about 1 MB a minute); '
   + 'later requests on it start at once.';
 const savedNote = 'Every answer is saved in the store, where video_material lists it, and returned if it arrives in time; '
   + 'copy_answer copies it to the user\'s files when they ask.';
 
-// Runs a tool, turns its text or error into a result Claude can read, and logs
-// how it ended, so failures and slow calls show in the service log.
-function textResult(name, run) {
+// Runs a tool, turns what it gives (text, or a list of content items when it
+// includes pictures) or its error into a result Claude can read, and logs how
+// it ended, so failures and slow calls show in the service log.
+function toolResult(name, run) {
   const started = Date.now();
   const took = () => `${((Date.now() - started) / 1000).toFixed(1)}s`;
   return run().then(
-    (text) => {
-      console.log(`${name} ok in ${took()}, ${text.length} characters`);
-      return { content: [{ type: 'text', text }] };
+    (given) => {
+      const content = typeof given === 'string' ? [{ type: 'text', text: given }] : given;
+      const characters = content.reduce((sum, item) => sum + (item.text ?? item.data).length, 0);
+      console.log(`${name} ok in ${took()}, ${characters} characters`);
+      return { content };
     },
     (error) => {
       console.log(`${name} failed in ${took()}: ${short(error.message)}`);
@@ -174,7 +180,7 @@ export function createServer() {
       + 'answer can spare a paid request; there is no need to call it again for the same video.',
     inputSchema: { video },
     annotations: { readOnlyHint: true },
-  }, ({ video }) => textResult('video_info', () => describeVideo(video)));
+  }, ({ video }) => toolResult('video_info', () => describeVideo(video)));
 
   server.registerTool('captions', {
     description: 'Captions in the language spoken in the video, as timestamped paragraphs with links. '
@@ -184,13 +190,13 @@ export function createServer() {
       + 'which. A video without captions keeps nothing. To read kept captions from YouTube again, delete them with '
       + 'delete_answer first, only if the user wants that.',
     inputSchema: { video, start: seconds('Start').optional(), end: seconds('End').optional() },
-  }, ({ video, start, end }) => textResult('captions', () => transcript(video, start, end)));
+  }, ({ video, start, end }) => toolResult('captions', () => transcript(video, start, end)));
 
   server.registerTool('gemini', {
-    description: 'Ask Gemini a question about a clip of a YouTube video, for what happens in it. It sees the clip at 360p '
+    description: 'Ask Gemini a question about a clip of a YouTube video, for what happens in it or an overview of what is shown when. It sees the clip at 360p '
       + 'and hears its sound, about 100 tokens a second; clips up to 5 minutes were tested. It reads only text about '
-      + '18 pixels high or more in a 720p frame: for smaller text or other detail, use gemini_stills. Times in its '
-      + 'answers are video time. Paid per request; a saved answer, which '
+      + '18 pixels high or more in a 720p frame. Times in its answers are video time, and for things seen they run up '
+      + 'to 1 second early: to look at a moment it timed at T, take stills at T and T+1. Paid per request; a saved answer, which '
       + 'video_info lists, costs nothing. '
       + `${downloadNote} ${savedNote}`,
     inputSchema: {
@@ -199,10 +205,9 @@ export function createServer() {
       end: seconds('Clip end'),
       prompt: z.string().min(1).describe('What to ask about the clip, for example what happens when the speaker points at the board'),
       ...geminiSettings,
-      thinking_level: thinkingLevel('medium'),
     },
     annotations: { openWorldHint: true },
-  }, ({ video, start, end, prompt, wait, ...settings }) => textResult('gemini', async () => {
+  }, ({ video, start, end, prompt, wait, ...settings }) => toolResult('gemini', async () => {
     if (end <= start) throw new Error('end must be after start');
     const label = `${videoId(video)} question ${start}-${end}s`;
     return runRequest({ video, start, end, prompt, ...settings }, label, wait);
@@ -247,38 +252,44 @@ export function createServer() {
       repeat: z.boolean().optional().describe('Send even if the same transcription is running; unset, that is refused'),
     },
     annotations: { openWorldHint: true },
-  }, ({ video, start, end, wait, ...settings }) => textResult('transcribe', async () => {
+  }, ({ video, start, end, wait, ...settings }) => toolResult('transcribe', async () => {
     if (start !== undefined && end !== undefined && end <= start) throw new Error('end must be after start');
     const label = `${videoId(video)} speech ${start ?? 0}-${end ?? 'end'}s`;
     return runRequest({ video, start, end, speech: true, ...settings }, label, wait);
   }));
 
-  server.registerTool('gemini_stills', {
-    description: 'Ask Gemini about still frames of a YouTube video at the times you give, at the video\'s full resolution '
-      + '(720p for most), each labelled with its time: for text, code, numbers or anything that needs careful looking. '
-      + 'A still reads text about 6 pixels high in a 720p frame. About 1,300 input tokens a still; paid per request; '
-      + 'a saved answer, which video_info lists, costs nothing. '
-      + `${stillsDownloadNote} ${savedNote}\n\n`
-      + 'Gemini\'s times for things seen in a clip run up to 1 second early: to look at a moment it timed at T, ask for '
-      + 'stills at T and T+1. Leave thinking_level unset (low): higher levels cost 3-4 times as much and read no better. '
-      + 'Gemini writes ? for a character it cannot read, but at small sizes it swaps look-alikes (5/S, 9/5, 8/B) '
-      + 'without one: for a code or number that matters, ask two or three times and compare, and say that agreement '
-      + 'is not proof.',
+  server.registerTool('stills', {
+    description: 'Get still frames of a YouTube video at the times you give, as pictures to look at yourself, each after '
+      + 'a line with its time: for slides, a board, on-screen text, code, numbers or anything else visible. They come at '
+      + 'the resolution kept on this computer, 720p for most videos. Free: no other model looks at them. In a 720p frame, '
+      + 'text 6 pixels high or more reads almost always right, 5 pixels only in part, and 4 hardly at all: write ? for a '
+      + 'character you cannot make out, and say which readings are uncertain. Each picture takes room in the chat, so ask '
+      + 'for the frames you need. They are not saved, and can be cut again at once; what you found stays only in this '
+      + 'chat, so when the user wants it kept, save_file a note with the video\'s ID and the times in it. '
+      + `${stillsDownloadNote} If a download outlasts the call, the result says so: call again a little later.`,
     inputSchema: {
       video,
-      times: z.array(z.number().min(0)).min(1)
-        .describe('When to take each still, in seconds from the start of the video; decimals allowed, for example [2531, 2532]'),
-      prompt: z.string().min(1).describe('What to ask about the stills, for example to copy the text on the slide exactly'),
-      detail: z.enum(['high', 'low']).optional()
-        .describe('How closely Gemini looks. Unset is high; low saves only a few percent, for many stills of large text'),
-      ...geminiSettings,
-      thinking_level: thinkingLevel('low'),
+      times: z.array(z.number().min(0)).min(1).max(MAX_STILLS)
+        .describe('When to take each still, in seconds from the start of the video; decimals allowed, for example '
+          + `[2531, 2532]; at most ${MAX_STILLS} in one call`),
+      allow_over_media_limit: allowOverMediaLimit,
     },
     annotations: { openWorldHint: true },
-  }, ({ video, times, prompt, wait, ...settings }) => textResult('gemini_stills', async () => {
-    const span = times.length === 1 ? `${times[0]}s` : `${Math.min(...times)}-${Math.max(...times)}s`;
-    const label = `${videoId(video)} stills ${span}`;
-    return runRequest({ video, stills: times, prompt, ...settings }, label, wait);
+  }, ({ video, times, allow_over_media_limit }) => toolResult('stills', async () => {
+    const id = videoId(video);
+    const cutting = cutStills(id, times, allow_over_media_limit, (line) => console.log(`stills ${id}: ${short(line)}`));
+    // A first request's download can outlast the call. It goes on, and the
+    // next call finds the video kept, or meets the same error and shows it.
+    cutting.catch(() => {});
+    const stills = await Promise.race([cutting, sleep(WAIT_SECONDS * 1000, null)]);
+    if (stills === null) {
+      return `No stills yet: the video is still being downloaded after ${WAIT_SECONDS} seconds. The download goes on; `
+        + 'call stills again with the same times in a minute or two.';
+    }
+    return stills.flatMap(({ time, jpeg }) => [
+      { type: 'text', text: `Still at [${time}]` },
+      { type: 'image', data: jpeg, mimeType: 'image/jpeg' },
+    ]);
   }));
 
   server.registerTool('stored_videos', {
@@ -287,13 +298,13 @@ export function createServer() {
       + 'use; and the total against the media limit.',
     inputSchema: {},
     annotations: { readOnlyHint: true },
-  }, () => textResult('stored_videos', () => storedVideos()));
+  }, () => toolResult('stored_videos', () => storedVideos()));
 
   server.registerTool('video_material', {
     description: 'One video\'s saved material: Gemini\'s answers, the speech-to-text transcripts of the transcribe '
       + 'tool, and its kept captions. A name\'s start says which service made it: speech_ is the speech-to-text '
-      + 'model\'s, question_, stills_ and transcript_ (a transcript of a clip, kept) are Gemini\'s, captions_ is '
-      + 'YouTube\'s. Each is listed with its span, settings, date and state and, once its request '
+      + 'model\'s, question_, transcript_ and stills_ (older transcripts of clips and readings of still frames, kept) '
+      + 'are Gemini\'s, captions_ is YouTube\'s. Each is listed with its span, settings, date and state and, once its request '
       + 'has ended, its time, finish reason, tokens and cost; then the video\'s kept media; and this server\'s requests '
       + 'for it, including queued ones, ones still getting their media, and ones that failed before anything was sent. '
       + 'The states are ok; partial, cut off, so do not rely on it; failed, with only its record; and running. Use it '
@@ -301,7 +312,7 @@ export function createServer() {
       + 'with wait set to false; read one with read_material.',
     inputSchema: { video },
     annotations: { readOnlyHint: true },
-  }, ({ video }) => textResult('video_material', async () => {
+  }, ({ video }) => toolResult('video_material', async () => {
     const text = await videoMaterial(video);
     const jobs = jobsFor(videoId(video));
     return jobs.length > 0 ? `${text}\n\nRequests from this server since it started:\n${jobs.join('\n')}` : text;
@@ -315,7 +326,7 @@ export function createServer() {
       + 'and/or end, only the part of a timed answer or reply in that span: a transcript\'s or captions\' lines, a '
       + 'Gemini transcript\'s segments, a reply\'s words or caption events. Read a long transcript, and any reply, by '
       + 'span. To find when a word was said, find the passage in the timed transcript, then read the reply\'s words '
-      + 'for those few seconds. Questions, stills and records have no times and are read whole. In a Gemini transcript '
+      + 'for those few seconds. Other answers and records have no times and are read whole. In a Gemini transcript '
       + 'that video_material says marks doubt in its text, {word?} is a best reading of a poor sound, [unclear] sound '
       + 'that suggests no word, [crosstalk] voices that cannot be followed: keep the marks when you quote it.',
     inputSchema: {
@@ -325,7 +336,7 @@ export function createServer() {
       end: seconds('Only the part up to').optional(),
     },
     annotations: { readOnlyHint: true },
-  }, ({ video, name, start, end }) => textResult('read_material', () => readMaterial(video, name, start, end)));
+  }, ({ video, name, start, end }) => toolResult('read_material', () => readMaterial(video, name, start, end)));
 
   server.registerTool('delete_video_media', {
     description: 'Delete a video\'s kept media, only when the user agrees: offer it when they are done with the video, '
@@ -334,14 +345,14 @@ export function createServer() {
       + 'deleted and the audio kept, which is enough for transcripts. Refused while a request on the video runs.',
     inputSchema: { video, video_only: z.boolean().optional().describe('Delete only the video stream, keeping the audio') },
     annotations: { destructiveHint: true },
-  }, ({ video, video_only }) => textResult('delete_video_media', () => deleteVideoMedia(video, video_only)));
+  }, ({ video, video_only }) => toolResult('delete_video_media', () => deleteVideoMedia(video, video_only)));
 
   server.registerTool('delete_answer', {
     description: 'Delete one saved answer of a video, Gemini\'s, the speech-to-text model\'s or kept captions, with its '
       + 'record. Only when the user asks for that one to be deleted.',
     inputSchema: { video, name: z.string().describe('The answer\'s name as video_material shows it') },
     annotations: { destructiveHint: true },
-  }, ({ video, name }) => textResult('delete_answer', () => deleteAnswer(video, name)));
+  }, ({ video, name }) => toolResult('delete_answer', () => deleteAnswer(video, name)));
 
   server.registerTool('copy_answer', {
     description: `Copy one saved answer of a video (a Gemini answer, a transcript or kept captions) to a file in `
@@ -354,7 +365,7 @@ export function createServer() {
       save_as: z.string().describe('Path inside the saved-files folder, for example Hegel/sec_75-76.md; folders are created as needed'),
       overwrite,
     },
-  }, ({ video, name, save_as, overwrite }) => textResult('copy_answer', async () => {
+  }, ({ video, name, save_as, overwrite }) => toolResult('copy_answer', async () => {
     const destination = insidePath(save_as);
     if (existsSync(destination) && !overwrite) throw new Error(`${save_as} already exists; set overwrite to true to replace it`);
     await copyAnswer(video, name, destination, overwrite);
@@ -365,13 +376,13 @@ export function createServer() {
     description: `List the files saved in ${FILES_DIR} on the user's computer, or in one folder inside it.`,
     inputSchema: { folder: z.string().optional().describe('A folder inside the saved-files folder') },
     annotations: { readOnlyHint: true },
-  }, ({ folder }) => textResult('list_files', () => listFiles(folder)));
+  }, ({ folder }) => toolResult('list_files', () => listFiles(folder)));
 
   server.registerTool('read_file', {
     description: `Read a text file saved in ${FILES_DIR}.`,
     inputSchema: { path: z.string().describe('Path inside the saved-files folder, as list_files shows it') },
     annotations: { readOnlyHint: true },
-  }, ({ path }) => textResult('read_file', () => readText(path)));
+  }, ({ path }) => toolResult('read_file', () => readText(path)));
 
   server.registerTool('save_file', {
     description: `Save text, such as notes or a summary, to a file in ${FILES_DIR} on the user's computer. Folders are created as needed.`,
@@ -380,7 +391,7 @@ export function createServer() {
       content: z.string().describe('The text to save'),
       overwrite,
     },
-  }, ({ path, content, overwrite }) => textResult('save_file', () => writeText(path, content, overwrite)));
+  }, ({ path, content, overwrite }) => toolResult('save_file', () => writeText(path, content, overwrite)));
 
   return server;
 }
@@ -400,7 +411,7 @@ export function createApp() {
 
   app.post('/mcp', signedIn, async (req, res) => {
     // One short line per request, so the service log shows what Claude asked
-    // for, without keeping whole notes or transcripts; textResult logs the end.
+    // for, without keeping whole notes or transcripts; toolResult logs the end.
     const { method, params } = req.body ?? {};
     // Long values (prompts, note text) are cut one by one, so a long prompt
     // cannot push the other arguments out of the line.
