@@ -100,13 +100,12 @@ is placed by when Claude needs it:
   too), kept short (a test caps them at 2,000 characters): captions first,
   `transcribe` for speech without them or for who said what, and for anything
   visual Claude's own browser if it has one, Gemini otherwise; `video_info`
-  once when a video first
-  comes up, since it shows what is saved; every request is paid and a saved
-  answer is not, so use one when it covers the need, and ask for small clips;
-  change a failed request rather than repeat it; settings unset at first, changed for a stated reason; `wait:
-  false` for requests in parallel; say what came from which model and what
-  remains uncertain; delete only with the user; save only what the user wants
-  kept.
+  once when a video first comes up, since it shows what is saved; every request
+  is paid and a saved answer is not, so use one when it covers the need, and
+  ask for small clips; change a failed request rather than repeat it; settings
+  unset at first, changed for a stated reason; `wait: false` for requests in
+  parallel; say what came from which model and what remains uncertain; delete
+  only with the user; save only what the user wants kept.
 - **While using a tool: its description and its settings' descriptions.** For
   example how `gemini` sees and hears a clip, how to judge a transcript, how
   `gemini_stills` reads small text, and what the states in
