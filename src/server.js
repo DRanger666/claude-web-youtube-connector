@@ -66,8 +66,9 @@ without it, say what stills cannot settle.
   copies an answer, save_file writes your notes). ${FILES_DIR}`;
 
 const video = z.string().describe('YouTube URL or 11-character video ID');
-const answerName = z.string().describe('The answer\'s name as video_material shows it; that name followed by .record.json for its '
-  + 'record, or by .reply.json for the service\'s whole reply (a transcript\'s every word\'s times, or YouTube\'s caption events)');
+const answerName = z.string().describe('The answer\'s whole name as video_material shows it, ending included, for example '
+  + 'speech_0-60s_ID.md; that name followed by .record.json for its record, or by .reply.json for the service\'s whole reply (a '
+  + 'transcript\'s every word\'s times, or YouTube\'s caption events), for example speech_0-60s_ID.md.reply.json');
 const overwrite = z.boolean().optional().describe('Replace the file if it already exists');
 const seconds = (what) => z.number().int().min(0).describe(`${what}, in seconds from the start of the video`);
 
@@ -240,8 +241,8 @@ export function createServer() {
       + 'standard language (পারব for a speaker\'s পারমু): say so when the speaker\'s own words or dialect matter. '
       + 'On four hard Bengali and Hindi videos it was about as good as YouTube\'s automatic captions, failing '
       + 'differently. It writes fillers, and in '
-      + 'mixed speech often each language in its own script. Every word\'s times are kept in NAME.reply.json, which '
-      + 'read_material reads by span, for finding the second a word was said.',
+      + 'mixed speech often each language in its own script. Every word\'s times are kept beside it, under its whole name '
+      + 'followed by .reply.json (speech_0-60s_ID.md.reply.json), which read_material reads by span, for finding the second a word was said.',
     inputSchema: {
       video,
       start: seconds('Start; unset is the start of the video').optional(),
@@ -320,9 +321,9 @@ export function createServer() {
 
   server.registerTool('read_material', {
     description: 'Read one saved answer of a video, Gemini\'s, the speech-to-text model\'s or kept captions, by the '
-      + 'name video_material shows; or its record (NAME.record.json), which holds the request\'s settings and, for a '
+      + 'name video_material shows; or its record (that name, then .record.json), which holds the request\'s settings and, for a '
       + 'Gemini answer, Gemini\'s summary of its thinking; or, for a transcript or kept captions, the service\'s whole '
-      + 'reply (NAME.reply.json): every word\'s times for a transcript, the caption events for captions. With start '
+      + 'reply (that name, then .reply.json): every word\'s times for a transcript, the caption events for captions. With start '
       + 'and/or end, only the part of a timed answer or reply in that span: a transcript\'s or captions\' lines, a '
       + 'Gemini transcript\'s segments, a reply\'s words or caption events. Read a long transcript, and any reply, by '
       + 'span. To find when a word was said, find the passage in the timed transcript, then read the reply\'s words '
