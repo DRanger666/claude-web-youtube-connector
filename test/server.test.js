@@ -70,6 +70,7 @@ test('the usage rules are short, and each tool carries its own guidance', async 
     if (tool.name !== 'copy_answer') assert.ok(!('save_as' in tool.inputSchema.properties), `${tool.name} takes save_as`);
   }
   assert.match(describe('captions'), /translate them yourself/);
+  assert.match(describe('captions'), />> means YouTube noticed a change of speaker: it never says who/);
   // Each tool's download note speaks of what that tool downloads.
   assert.doesNotMatch(describe('stills'), /audio|transcript|Gemini/i);
   assert.match(describe('stills'), /Stills are cut from the whole video/);

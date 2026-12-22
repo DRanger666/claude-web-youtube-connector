@@ -186,6 +186,8 @@ export function createServer() {
   server.registerTool('captions', {
     description: 'Captions in the language spoken in the video, as timestamped paragraphs with links. '
       + 'Never machine-translated: if the user wants another language, translate them yourself. '
+      + 'In automatic captions >> means YouTube noticed a change of speaker: it never says who, and it can miss a '
+      + 'change or put one inside a person\'s sentence. '
       + 'Give start and end to read part of a long video. The first read of a video\'s captions keeps the whole track '
       + 'in the store (captions_0-ENDs_ID.md), and later reads come from there without asking YouTube; the header says '
       + 'which. A video without captions keeps nothing. To read kept captions from YouTube again, delete them with '
