@@ -1,0 +1,15 @@
+# A template: the README's ngrok step fills in @NGROK@, where the program is,
+# and @ADDRESS@, the account's ngrok address, and writes the result to
+# ~/.config/systemd/user/.
+[Unit]
+Description=ngrok tunnel to the YouTube connector
+After=network-online.target
+
+[Service]
+# Without --inspect=false, ngrok keeps the requests it passes on for its local page.
+ExecStart=@NGROK@ http 8790 --url=@ADDRESS@ --inspect=false --log=stdout --log-level=warn
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -8,11 +8,11 @@ still frames, such as slides or on-screen text, for Claude to look at itself;
 and Gemini, which can watch a clip. Both models are reached through OpenRouter.
 
 claude.ai can use only connectors it reaches over the internet. This server is
-meant to run on your own computer, published through Tailscale Funnel, rather
-than on a rented server. That keeps your OpenRouter key on your computer, costs
-nothing while idle, and lets YouTube see an ordinary home connection; YouTube
-often blocks caption requests from data centers. The cost is that the
-connector works only while that computer is on and awake.
+meant to run on your own computer, published through a tunnel (Tailscale Funnel,
+ngrok, or both), rather than on a rented server. That keeps your OpenRouter key
+on your computer, costs nothing while idle, and lets YouTube see an ordinary
+home connection; YouTube often blocks caption requests from data centers. The
+cost is that the connector works only while that computer is on and awake.
 
 The server adds no YouTube or Gemini logic of its own. It runs the installed
 skill's `scripts/youtube_video.mjs`, `scripts/stills.py`,
@@ -195,8 +195,10 @@ together from what the results report.
   connector runs the skill's scripts, and `youtube_video.mjs` uses the
   youtubei.js library that the skill's install puts beside it (`npm ci`).
 - systemd, to run the connector as a service, and Node 24.
-- [Tailscale](https://tailscale.com), with HTTPS certificates and Funnel
-  allowed for your tailnet in the admin console.
+- A tunnel, or two: [Tailscale](https://tailscale.com), with HTTPS certificates
+  and Funnel allowed for your tailnet in the admin console, or
+  [ngrok](https://ngrok.com), whose free plan is enough. See
+  [Choosing a tunnel](#choosing-a-tunnel).
 - A claude.ai plan that allows custom connectors.
 
 ### The skill is a runtime dependency
@@ -240,12 +242,15 @@ npm run set-passphrase
 The passphrase is what you will type when Claude asks you to sign in. It is
 stored only as a scrypt hash.
 
-Tell the server its public address, the machine's Tailscale name:
+Tell the server its public addresses. With Tailscale, that is the machine's
+name; with ngrok, the address under **Domains** in ngrok's dashboard. For both,
+write them on one line with a space between:
 
 ```sh
+TAILSCALE=https://$(tailscale status --json | jq -r '.Self.DNSName | rtrimstr(".")')
+NGROK=https://YOUR-NAME.ngrok-free.dev
 mkdir -p ~/.config/claude-web-youtube-connector
-echo "PUBLIC_URL=https://$(tailscale status --json | jq -r '.Self.DNSName | rtrimstr(".")')" \
-  > ~/.config/claude-web-youtube-connector/env
+echo "PUBLIC_URL=$TAILSCALE $NGROK" > ~/.config/claude-web-youtube-connector/env
 ```
 
 Install it as a systemd user service, filling in where the repository is, and
@@ -262,28 +267,91 @@ systemctl --user enable --now claude-web-youtube-connector
 The service starts when you log in. To start it at boot without a login, run
 `loginctl enable-linger` once.
 
-Publish it:
+## Choosing a tunnel
+
+The connector serves every address in `PUBLIC_URL` at once: the same tools,
+store, passphrase and queue behind each. With two tunnels running, a bad day for
+one is a switch in claude.ai, with nothing to change on the computer.
+
+| | Tailscale Funnel | ngrok, free plan |
+|---|---|---|
+| Who can read the traffic | nobody on the way: the encryption ends on your computer | ngrok: the encryption ends on its servers |
+| Limits | none that matter here | 1 GB and 20,000 requests a month; a still is about 0.2 MB, and text hardly counts |
+| Reliability | good, except that Tailscale picks the public relays, and when one of them fails, some calls fail until Tailscale repairs it | every call arrived in testing, over a short time |
+
+Tailscale works well for this, and is the private one. ngrok is the second
+option because trouble with a Tailscale relay has been seen to last for days,
+and nothing on the computer can avoid a bad relay.
+
+What passes through ngrok includes the passphrase, when you sign in, and every
+result. By default ngrok's Traffic Inspector keeps only facts about each request
+(for 24 hours on the free plan), not its contents: leave its **full capture**
+mode off.
+
+### Tailscale Funnel
 
 ```sh
 tailscale funnel --bg 8790
-curl https://YOUR-MACHINE.YOUR-TAILNET.ts.net/health    # answers: awake
 ```
+
+### ngrok
+
+Install [ngrok](https://ngrok.com/download) and give it your account's token, as
+its dashboard shows. Then run it as a service, with `NGROK` set as above:
+
+```sh
+sed "s|@NGROK@|$(command -v ngrok)|; s|@ADDRESS@|$NGROK|" \
+  deploy/claude-web-youtube-connector-ngrok.service \
+  > ~/.config/systemd/user/claude-web-youtube-connector-ngrok.service
+systemctl --user daemon-reload
+systemctl --user enable --now claude-web-youtube-connector-ngrok
+```
+
+### Check them
+
+```sh
+npm run check-routes
+```
+
+This asks every public address of each tunnel by itself, three times, and says
+which route to use. It measures from your computer; Claude's requests start
+elsewhere, so a route it calls working can still fail for Claude, though a dead
+relay shows.
 
 ## Connect Claude
 
-In claude.ai, open Settings → Connectors → Add custom connector, and give the
-address `https://YOUR-MACHINE.YOUR-TAILNET.ts.net/mcp`.
+In claude.ai, open Settings → Connectors → Add custom connector. Add one
+connector for each tunnel, named after its route, so that a call shows which way
+it went:
 
-- Authentication: keep **Sign in now**.
-- OAuth client: choose **Register automatically**. The server supports dynamic
-  client registration, not Claude's published identity (CIMD).
+| Name | Address |
+|---|---|
+| YouTube via Tailscale | `https://YOUR-MACHINE.YOUR-TAILNET.ts.net/mcp` |
+| YouTube via ngrok | `https://YOUR-NAME.ngrok-free.dev/mcp` |
+
+- Sign-in method: keep **OAuth**, which claude.ai detects.
+- OAuth client: keep **Automatic registration (DCR)**. The server supports
+  dynamic client registration, not Claude's published identity (CIMD).
 - claude.ai may warn that the server took longer than 5 seconds and that some
   checks were skipped. The delay is in the route through Tailscale's relays;
   in testing, the connection worked despite the warning.
 
 Connect, type your passphrase on the page titled "YouTube connector", and choose
-Allow. The connector then works in claude.ai, in the Claude apps, and in Claude
-Code signed in with the same account.
+Allow. On the way to that page, ngrok's free plan shows a warning page of its own;
+continue to the site. The connector then works in claude.ai, in the Claude apps,
+and in Claude Code signed in with the same account.
+
+### Switching routes
+
+Keep both connectors signed in and only one turned on: in a chat, open **+** →
+Connectors (under Plugins in some versions), and turn one off and the other on.
+Outside a project, the choice also holds for new chats. Turning a connector off
+keeps its sign-in; disconnecting it does not. With both on, Claude has every tool
+twice.
+
+A request started over one route can be collected over the other, because both
+lead to the same store. After a paid call that failed on the way, look in
+`video_material` before sending it again: it may have run.
 
 ## Keeping it reachable
 
@@ -291,21 +359,23 @@ The connector answers only while its computer is on, awake and online. A laptop
 that sleeps on battery, or when its lid closes, takes the connector with it, so
 check the power settings.
 
-It also needs the computer to stay signed in to Tailscale. A device's Tailscale
-key expires, after 180 days by default, and the public address stops working
-until you sign in again, although the connector itself keeps running. To renew
-the key, run `tailscale up` and open the link it prints. To keep it from
-expiring, choose **Disable Key Expiry** in the machine's menu in Tailscale's
-admin console; the key then works until you remove the machine, so a copy of it
-would too.
+The Tailscale route also needs the computer to stay signed in to Tailscale. A
+device's Tailscale key expires, after 180 days by default, and the public
+address stops working until you sign in again, although the connector itself
+keeps running. To renew the key, run `tailscale up` and open the link it prints.
+To keep it from expiring, choose **Disable Key Expiry** in the machine's menu in
+Tailscale's admin console; the key then works until you remove the machine, so a
+copy of it would too.
 
-When Claude says the connector cannot be reached, check these in turn:
+When Claude says the connector cannot be reached, run `npm run check-routes`. It
+says whether the connector is running, and which routes work. Then:
 
-- `curl http://127.0.0.1:8790/health` on the computer answers `awake` when the
-  connector is running.
-- `tailscale status` says `Logged out` when the key has expired.
-- `/health` at the public address, opened from a phone, answers `awake` when
-  the connector is reachable.
+- If one route works, switch to it in claude.ai.
+- If Tailscale is down, `tailscale status` says `Logged out` when the key has
+  expired. If it is unreliable, one of its relays is failing, which only
+  Tailscale can repair.
+- If ngrok is down, `journalctl --user -u claude-web-youtube-connector-ngrok`
+  says why, for example that the month's quota is used up.
 
 ## Sign-in and what is exposed
 
@@ -313,10 +383,11 @@ Every MCP request needs a token, which the server gives to whoever types the
 passphrase. Access tokens last an hour; refresh tokens last 90 days and are
 replaced each time Claude uses one.
 
-Anyone who finds the address can:
+Anyone who finds an address can:
 
 - read the sign-in page, the public OAuth metadata, and `/health`
-- register a client (20 an hour per address, the MCP SDK's limit), but only one
+- register a client (20 an hour from one place on each route, the MCP SDK's
+  limit), but only one
   that sends sign-in codes to claude.ai, claude.com, or a program on the same
   computer
 - guess the passphrase ten times an hour; after that sign-in is closed to
@@ -331,10 +402,11 @@ the registered clients and their tokens in `auth.json`, are kept in
 
 | To | Run |
 |---|---|
-| See what Claude called | `journalctl --user -u claude-web-youtube-connector -n 30` |
+| See what Claude called, and by which route | `journalctl --user -u claude-web-youtube-connector -n 30` |
+| See which routes work | `npm run check-routes` |
 | Change the passphrase | `npm run set-passphrase` (takes effect at the next sign-in) |
 | Sign every client out | stop the service, delete `~/.local/state/claude-web-youtube-connector/auth.json`, start it |
-| Take it off the internet | `tailscale funnel --https=443 off` |
+| Take it off the internet | `tailscale funnel --https=443 off`, and `systemctl --user disable --now claude-web-youtube-connector-ngrok` |
 | Stop it | `systemctl --user disable --now claude-web-youtube-connector` |
 
 Delete `auth.json` only while the service is stopped: the server keeps tokens
@@ -346,7 +418,7 @@ Environment variables, all optional except `PUBLIC_URL` once it is published:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PUBLIC_URL` | `http://127.0.0.1:PORT` | The address Claude uses; also the only host name accepted besides localhost, a defense against DNS rebinding |
+| `PUBLIC_URL` | `http://127.0.0.1:PORT` | The addresses Claude uses, separated by spaces; also the only host names accepted besides localhost, a defense against DNS rebinding |
 | `PORT` | `8790` | Local port; the server listens only on 127.0.0.1 |
 | `STATE_DIR` | `~/.local/state/claude-web-youtube-connector` | Passphrase hash, clients and tokens |
 | `SKILL_DIR` | `~/.claude/skills/work-with-youtube` | The installed skill |

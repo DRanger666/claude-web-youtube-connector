@@ -100,7 +100,7 @@ test('tool errors come back as results Claude can read, not as failures', async 
   console.log = (line) => logged.push(line);
   const result = await client.callTool({ name: 'captions', arguments: { video: 'not a video' } }).finally(() => { console.log = log; });
   assert.deepEqual(logged.slice(-2).map((line) => line.replace(/\d+\.\ds/, 'Ns')), [
-    'tools/call captions {"video":"not a video"}',
+    'connector.example: tools/call captions {"video":"not a video"}',
     'captions failed in Ns: Not a YouTube video link or ID: not a video',
   ]);
   assert.equal(result.isError, true);
@@ -111,7 +111,7 @@ test('tool errors come back as results Claude can read, not as failures', async 
   const long = 'x'.repeat(500);
   console.log = (line) => logged.push(line);
   await client.callTool({ name: 'captions', arguments: { video: long, start: 5 } }).finally(() => { console.log = log; });
-  assert.ok(logged.includes(`tools/call captions {"video":"${'x'.repeat(80)}...","start":5}`), logged.join('\n'));
+  assert.ok(logged.includes(`connector.example: tools/call captions {"video":"${'x'.repeat(80)}...","start":5}`), logged.join('\n'));
   await client.close();
 });
 

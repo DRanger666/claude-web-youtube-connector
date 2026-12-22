@@ -11,6 +11,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { PassphraseProvider } from './auth.js';
 import { FILES_DIR, insidePath, listFiles, readText, writeText } from './files.js';
 import { MAX_RUNNING, fileName, jobsFor, startJob } from './jobs.js';
+import { routeOf, routesFrom } from './routes.js';
 import {
   checkSkillScripts, copyAnswer, cutStills, deleteAnswer, deleteVideoMedia, describeVideo, readMaterial, storedVideos, transcript,
   videoId, videoMaterial,
@@ -18,10 +19,9 @@ import {
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT ?? 8790);
-// The address Claude uses, such as https://machine.example.ts.net; the server
-// itself listens only on this machine.
-const PUBLIC_URL = new URL(process.env.PUBLIC_URL ?? `http://127.0.0.1:${PORT}`);
-const MCP_URL = new URL('/mcp', PUBLIC_URL);
+// The addresses Claude uses, one for each tunnel, such as
+// https://machine.example.ts.net; the server itself listens only on this machine.
+const ROUTES = routesFrom(process.env.PUBLIC_URL ?? `http://127.0.0.1:${PORT}`);
 // claude.ai stops waiting for a tool after 230 seconds; answer before that.
 const WAIT_SECONDS = Number(process.env.WAIT_SECONDS ?? 200);
 
@@ -397,26 +397,38 @@ export function createServer() {
 }
 
 export function createApp() {
-  const app = createMcpExpressApp({ host: HOST, allowedHosts: ['127.0.0.1', 'localhost', PUBLIC_URL.hostname] });
-  // Tailscale Funnel forwards from this machine; rate limits should count the
-  // address it forwards for, not the tunnel's own.
+  const app = createMcpExpressApp({ host: HOST, allowedHosts: ['127.0.0.1', 'localhost', ...ROUTES.map(({ url }) => url.hostname)] });
+  // The tunnels forward from this machine; rate limits should count the address
+  // they forward for, not the tunnel's own.
   app.set('trust proxy', 'loopback');
 
   app.get('/health', (req, res) => res.type('text/plain').send('awake\n'));
 
   const provider = new PassphraseProvider();
-  app.use(mcpAuthRouter({ provider, issuerUrl: PUBLIC_URL, resourceServerUrl: MCP_URL, resourceName: 'YouTube on my computer' }));
+  // Claude checks that the sign-in pages name the address it asked, so each
+  // route has its own; the clients, the tokens and the passphrase are shared.
+  const routes = ROUTES.map((route) => ({
+    ...route,
+    signInPages: mcpAuthRouter({
+      provider, issuerUrl: route.url, resourceServerUrl: route.mcpUrl, resourceName: 'YouTube on my computer',
+    }),
+    signedIn: requireBearerAuth({
+      verifier: provider, resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(route.mcpUrl),
+    }),
+  }));
+  const route = (req) => routeOf(routes, req.headers.host);
+  app.use((req, res, next) => route(req).signInPages(req, res, next));
   app.use(provider.signInRouter());
-  const signedIn = requireBearerAuth({ verifier: provider, resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(MCP_URL) });
 
-  app.post('/mcp', signedIn, async (req, res) => {
+  app.post('/mcp', (req, res, next) => route(req).signedIn(req, res, next), async (req, res) => {
     // One short line per request, so the service log shows what Claude asked
     // for, without keeping whole notes or transcripts; toolResult logs the end.
     const { method, params } = req.body ?? {};
     // Long values (prompts, note text) are cut one by one, so a long prompt
     // cannot push the other arguments out of the line.
     const cut = (key, value) => (typeof value === 'string' && value.length > 80 ? `${value.slice(0, 80)}...` : value);
-    console.log(short(method === 'tools/call' ? `tools/call ${params?.name} ${JSON.stringify(params?.arguments, cut)}` : String(method)));
+    const call = method === 'tools/call' ? `tools/call ${params?.name} ${JSON.stringify(params?.arguments, cut)}` : String(method);
+    console.log(short(`${route(req).name}: ${call}`));
     const server = createServer();
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on('close', () => {
@@ -439,5 +451,6 @@ export function createApp() {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   await checkSkillScripts();
-  createApp().listen(PORT, HOST, () => console.log(`YouTube connector on http://${HOST}:${PORT}/mcp for ${MCP_URL}`));
+  createApp().listen(PORT, HOST, () => console.log(
+    `YouTube connector on http://${HOST}:${PORT}/mcp for ${ROUTES.map(({ mcpUrl }) => mcpUrl).join(' and ')}`));
 }

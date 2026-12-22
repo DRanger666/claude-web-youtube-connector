@@ -4,6 +4,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export const PUBLIC_URL = 'https://connector.example';
+export const SECOND_URL = 'https://machine.example.ts.net';
 export const PASSPHRASE = 'correct horse battery staple';
 const REDIRECT = 'http://127.0.0.1:9/callback';
 
@@ -13,7 +14,7 @@ export async function startServer(name) {
   await rm(scratch, { recursive: true, force: true });
   process.env.STATE_DIR = join(scratch, 'state');
   process.env.YOUTUBE_STORE = join(scratch, 'store');
-  process.env.PUBLIC_URL = PUBLIC_URL;
+  process.env.PUBLIC_URL = `${PUBLIC_URL} ${SECOND_URL}`;
   const { savePassphrase } = await import('../src/auth.js');
   savePassphrase(PASSPHRASE);
   const { createApp } = await import('../src/server.js');

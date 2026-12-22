@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node src/server.js",
     "test": "node --test",
-    "set-passphrase": "node src/set-passphrase.js"
+    "set-passphrase": "node src/set-passphrase.js",
+    "check-routes": "node src/check-routes.js"
   },
   "engines": {
     "node": ">=24"
