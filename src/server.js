@@ -189,7 +189,10 @@ function toolResult(name, run) {
 }
 
 export function createServer() {
-  const server = new McpServer({ name: 'youtube', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: 'youtube', version: '0.1.0' }, {
+    instructions: INSTRUCTIONS,
+    capabilities: { tools: { listChanged: false } }, // the tools change only with a restart
+  });
 
   const day = (what) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'a date written YYYY-MM-DD').optional().describe(what);
 
@@ -484,7 +487,7 @@ export function createApp(getDocument) {
   // The reply is a stream from the start, with a sign of life every 15 seconds,
   // so a call that takes minutes is not silent on its way through a tunnel.
   const mcp = toNodeHandler(createMcpHandler(createServer, {
-    responseMode: 'sse', onerror: (error) => console.log(short(`MCP: ${error.message}`)),
+    legacy: 'reject', responseMode: 'sse', onerror: (error) => console.log(short(`MCP: ${error.message}`)),
   }));
 
   app.all('/mcp', (req, res, next) => route(req).signedIn(req, res, next), async (req, res) => {

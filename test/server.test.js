@@ -25,17 +25,15 @@ test('health answers without MCP', async () => {
   assert.equal(await response.text(), 'awake\n');
 });
 
-test('server/discover answers in one request with the instructions', async () => {
+test('server/discover answers in one request with the instructions, and with tools that stay as they are', async () => {
   const { result } = JSON.parse((await mcpRequest(base, 'server/discover', { token: accessToken })).text.match(/^data: (.*)$/m)[1]);
   assert.match(result.instructions, /YouTube/);
+  assert.deepEqual(result.supportedVersions, ['2026-07-28']);
+  assert.deepEqual(result.capabilities, { tools: { listChanged: false } });
 });
 
-test('serves clients of both generations', async () => {
-  for (const mode of ['legacy', { pin: '2026-07-28' }]) {
-    const client = await connectClient(base, accessToken, mode);
-    assert.equal((await client.listTools()).tools.length, 16);
-    await client.close();
-  }
+test('a client that knows only the earlier handshake is told which version to speak', async () => {
+  await assert.rejects(connectClient(base, accessToken, 'legacy'), /2026-07-28/);
 });
 
 test('lists exactly the YouTube tools and sends the usage rules', async () => {
