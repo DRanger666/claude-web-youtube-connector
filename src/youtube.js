@@ -10,7 +10,7 @@ import { join, resolve } from 'node:path';
 // Python scripts are found from the working folder.
 export const SKILL_DIR = resolve(process.env.SKILL_DIR ?? join(homedir(), '.claude/skills/work-with-youtube'));
 // The oldest skill commit this connector works with.
-const SKILL_COMMIT = '8a70557';
+const SKILL_COMMIT = '5f5dba9';
 const update = `update it (commit ${SKILL_COMMIT} or later) and reinstall it`;
 const VIDEO_SCRIPT = join(SKILL_DIR, 'scripts/youtube_video.mjs');
 // Everything about YouTube comes from the skill's youtube_video.mjs: reading
@@ -29,12 +29,17 @@ const GEMINI_SCRIPT = join(SKILL_DIR, 'scripts/gemini_video.py');
 const STORE_SCRIPT = join(SKILL_DIR, 'scripts/store.py');
 const TRANSCRIBE_SCRIPT = join(SKILL_DIR, 'scripts/transcribe.py');
 const STILLS_SCRIPT = join(SKILL_DIR, 'scripts/stills.py');
+const SEARCH_SCRIPT = join(SKILL_DIR, 'scripts/search.py');
 // A backstop against a hung process, not a limit on work: the skill stops a
 // download only when it stalls (no bytes for 2 minutes), so a long video's
 // download may take as long as it needs. A store command can wait this long
 // for a download to release the media lock. (15 minutes until 2026-12-05, which
 // would have stopped long downloads; experiments 2026-12-05-download-progress.)
 const JOB_TIMEOUT_MS = 3 * 60 * 60 * 1000;
+
+// A search is at most three short requests to Google, each given up after 30
+// seconds by the script.
+const SEARCH_TIMEOUT_MS = 2 * 60 * 1000;
 
 const CALLER = { caller: 'connector' };
 
@@ -145,6 +150,26 @@ export async function cutStills(video, times, allowOverMediaLimit, onLog = () =>
   }
 }
 
+// A search of YouTube, as the text the skill's script prints. The words go
+// last, after --, since they can start with - (a word to leave out).
+function searchArgs({ words, ...options }) {
+  const args = [SEARCH_SCRIPT];
+  for (const [name, value] of Object.entries(options)) {
+    if (value === undefined || value === false) continue;
+    args.push(value === true ? `--${name.replaceAll('_', '-')}` : option(name.replaceAll('_', '-'), value));
+  }
+  return words === undefined ? args : [...args, '--', words];
+}
+
+export const searchYouTube = (request) => new Promise((resolve, reject) => {
+  execFile(python(), searchArgs(request), { timeout: SEARCH_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+    if (!error) return resolve(String(stdout).trimEnd());
+    // For options that do not go together, the reason follows the usage.
+    const said = String(stderr).trim();
+    return reject(new Error(said.split('search.py: error: ').at(-1) || error.message));
+  });
+});
+
 // The store: the skill's store script lists the videos, shows and reads a
 // video's saved answers, and deletes media or an answer. IDs go after --,
 // since one can start with -.
@@ -202,6 +227,9 @@ export async function checkSkillScripts() {
     [geminiArgs({ ...setting, start: 1, end: 0, prompt: 'startup check' }), 'Require 0 <= start < end'],
     [transcribeArgs(speech), 'Require start < end'],
     [stillsArgs('startup check', [1, 2.5], tmpdir(), true), 'Not a YouTube video link or ID: startup check'],
+    [searchArgs({ words: 'startup check', channel: '@startup', playlist: 'startup-check', type: 'video', length: 'long', after: '2026-01-02',
+      before: '2026-01-01', most_viewed: true, hd: true, live: 'finished', country: 'BD', language: 'bn', count: 1, page: 'X' }),
+    'Require after < before'],
   ];
   for (const [args, refusal] of checks) {
     const said = await new Promise((resolve) => {

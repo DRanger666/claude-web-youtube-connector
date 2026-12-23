@@ -13,7 +13,7 @@ import { FILES_DIR, insidePath, listFiles, readText, writeText } from './files.j
 import { MAX_RUNNING, fileName, jobsFor, startJob } from './jobs.js';
 import { routeOf, routesFrom } from './routes.js';
 import {
-  checkSkillScripts, copyAnswer, cutStills, deleteAnswer, deleteVideoMedia, describeVideo, readMaterial, storedVideos, transcript,
+  checkSkillScripts, copyAnswer, cutStills, deleteAnswer, deleteVideoMedia, describeVideo, readMaterial, searchYouTube, storedVideos, transcript,
   videoId, videoMaterial,
 } from './youtube.js';
 
@@ -173,6 +173,37 @@ function toolResult(name, run) {
 
 export function createServer() {
   const server = new McpServer({ name: 'youtube', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+
+  const day = (what) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'a date written YYYY-MM-DD').optional().describe(what);
+
+  server.registerTool('search', {
+    description: 'Search YouTube, as with its search box: videos on a topic, one the user half remembers, or channels and '
+      + 'playlists. Each video comes with its title, link, channel and the channel\'s ID, date, length, views, likes, number '
+      + 'of comments and the start of its description. When a channel in the results interests the user, go on inside it: '
+      + 'give channel with words to search only there, channel alone for its newest videos (all of them, Shorts and '
+      + 'streams included), or channel with most_viewed. For what is new on a topic, give words and after. A playlist '
+      + 'alone lists its videos. Google gives 100 searches a day, and each page is one, so ask for a higher count rather '
+      + 'than for pages; a channel alone and a playlist take none. The results are not saved anywhere. Title and views do '
+      + 'not show whether a video is good or right: when you recommend one you have not read, say so.',
+    inputSchema: {
+      words: z.string().optional().describe('What to search for, in the language the videos would use; -word leaves a word out, a|b finds either'),
+      channel: z.string().optional().describe('Only this channel: its ID from a result, its @name or a link to it'),
+      playlist: z.string().optional().describe('List this playlist, by its ID or link; only count and page go with it'),
+      type: z.enum(['video', 'channel', 'playlist']).optional().describe('What to find; unset is video'),
+      length: z.enum(['short', 'medium', 'long']).optional().describe('Under 4 minutes, 4 to 20, or over 20'),
+      after: day('Published on this day or later, YYYY-MM-DD'),
+      before: day('Published before this day, YYYY-MM-DD'),
+      most_viewed: z.boolean().optional()
+        .describe('Most viewed first instead of most relevant. Loose matches can come first, and one or two can be missing'),
+      live: z.enum(['now', 'upcoming', 'finished']).optional().describe('Only live streams: on now, still to come, or recordings of finished ones'),
+      hd: z.boolean().optional().describe('Only videos in 720p or better'),
+      country: z.string().optional().describe('Only what can be watched in this country, two letters, for example BD'),
+      language: z.string().optional().describe('Lean towards this language, a code such as bn; others still come'),
+      count: z.number().int().min(1).max(50).optional().describe('How many results; unset is 10'),
+      page: z.string().optional().describe('The next page: the code at the end of the last result, with everything else the same'),
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  }, (request) => toolResult('search', () => searchYouTube(request)));
 
   server.registerTool('video_info', {
     description: 'Title, channel, length, and the language of the spoken-language captions of a YouTube video, and '

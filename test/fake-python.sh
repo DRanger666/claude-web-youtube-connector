@@ -68,6 +68,19 @@ case $1 in
     done
     exit 0 ;;
 esac
+# search.py: prints the arguments it was given, one in brackets each; for the
+# words "used up" it is refused by Google, and for "clash" by its own options.
+case $1 in
+  */search.py)
+    shift
+    for given; do words=$given; done
+    case $words in
+      "used up") echo "Today's YouTube searches are used up" >&2; exit 1 ;;
+      clash) printf 'usage: search.py [-h]\n                 [words]\nsearch.py: error: A playlist is listed whole\n' >&2; exit 2 ;;
+    esac
+    printf '[%s]' "$@"; echo
+    exit 0 ;;
+esac
 # transcribe.py: names a speech answer, logs an attempt and a summary naming
 # the arguments it was given, and saves the transcript; a note "fail" fails.
 case $1 in
