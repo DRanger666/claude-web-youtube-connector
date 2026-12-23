@@ -23,7 +23,7 @@ and Claude on the web behave the same way, and a fix to the skill reaches both.
 
 | Tool | What it does |
 |---|---|
-| `search` | Videos, channels or playlists by words, across YouTube or inside one channel, with each video's length, views, likes and number of comments; a channel alone gives its newest videos, a playlist alone its videos. It needs the skill's YouTube Data API key; nothing is saved |
+| `search` | Videos, channels or playlists by words, across YouTube or inside one channel, with each video's length, views, likes and number of comments; a channel alone gives its newest videos, a playlist alone its videos, and links to videos alone the same facts about those. It needs the skill's YouTube Data API key; nothing is saved |
 | `video_info` | Title, channel, length, which spoken-language captions exist, and in one line what the store has saved for the video (the skill's `store.py brief`); Claude is asked to call it once when a video first comes up in a chat |
 | `captions` | Spoken-language captions as timestamped paragraphs, for the whole video or a time range; never machine-translated. The first read keeps the whole track in the store, and later reads come from there without asking YouTube |
 | `gemini` | A question about one clip of a video, sent as 360p video with its sound; the answer is always saved in the store |
@@ -188,7 +188,7 @@ together from what the results report.
 
 ## Requirements
 
-- The `work-with-youtube` skill, commit `40ae39a` or later, installed by
+- The `work-with-youtube` skill, commit `985d042` or later, installed by
   following its README, with everything listed in the Requirements section of
   its [`SKILL.md`](https://github.com/DRanger666/claude-code-youtube-skill/blob/main/SKILL.md#requirements)
   (Linux, its programs, the OpenRouter key, the YouTube Data API key for
