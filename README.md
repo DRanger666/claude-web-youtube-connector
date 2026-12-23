@@ -188,12 +188,12 @@ together from what the results report.
 
 ## Requirements
 
-- The `work-with-youtube` skill, commit `8a70557` or later, installed by
+- The `work-with-youtube` skill, commit `40ae39a` or later, installed by
   following its README, with everything listed in the Requirements section of
   its [`SKILL.md`](https://github.com/DRanger666/claude-code-youtube-skill/blob/main/SKILL.md#requirements)
-  (Linux, its programs, the OpenRouter key, network), except the YouTube Data
-  API key and the YouTube MCP server, which the connector does not use. The
-  connector runs the skill's scripts, and `youtube_video.mjs` uses the
+  (Linux, its programs, the OpenRouter key, the YouTube Data API key for
+  `search`, network), except the YouTube MCP server, which the connector does
+  not use. The connector runs the skill's scripts, and `youtube_video.mjs` uses the
   youtubei.js library that the skill's install puts beside it (`npm ci`).
 - systemd, to run the connector as a service, and Node 24.
 - A tunnel, or two: [Tailscale](https://tailscale.com), with HTTPS certificates
