@@ -46,13 +46,15 @@ test('lists exactly the YouTube tools and sends the usage rules', async () => {
 });
 
 // claude.ai passes on only the first 4,095 characters of the instructions
-// (measured 2026-12-03). The cap is well under that, so that whatever is added
-// there is weighed against what is already there.
-test('the usage rules are short, and each tool carries its own guidance', async () => {
+// (measured 2026-12-03). When they grow too long, shorten the wording: every
+// tool stays in them, or Claude does not learn that it exists.
+test('the instructions arrive whole and name every tool, and each tool carries its own guidance', async () => {
   const client = await connect();
   const instructions = client.getInstructions();
-  assert.ok(instructions.length <= 2000, `the instructions are ${instructions.length} characters`);
+  assert.ok(instructions.length <= 4000, `the instructions are ${instructions.length} characters`);
   const { tools } = await client.listTools();
+  const purposes = instructions.split('\n\n')[0];
+  for (const { name } of tools) assert.match(purposes, new RegExp(`\\b${name}\\b.*:`), `the instructions do not say what ${name} is for`);
   const describe = (name) => tools.find((tool) => tool.name === name).description;
   // Transcripts have one route, transcribe; saved Gemini ones stay readable.
   assert.doesNotMatch(describe('gemini'), /transcript/i);

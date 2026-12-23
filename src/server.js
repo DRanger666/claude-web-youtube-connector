@@ -25,15 +25,26 @@ const ROUTES = routesFrom(process.env.PUBLIC_URL ?? `http://127.0.0.1:${PORT}`);
 // claude.ai stops waiting for a tool after 230 seconds; answer before that.
 const WAIT_SECONDS = Number(process.env.WAIT_SECONDS ?? 200);
 
-// What applies across the tools. claude.ai passes on only the first 4,095
-// characters, and only once one of this server's tools has run in the chat;
-// before that, Claude has only the tool descriptions, which arrive whole
-// (measured 2026-12-03). Every line here stays in the chat's context, so this
-// holds only what Claude needs before it picks a tool, and a rule that must
-// hold from the first call is in the tools' descriptions too. How to use a
-// tool goes in its description; what to do after a result goes in that result
-// or its error.
-const INSTRUCTIONS = `YouTube tools that run on the user's own computer.
+// What each tool is for, and what applies across them. claude.ai passes on
+// only the first 4,095 characters, and only from the message after one of this
+// server's tools has run in the chat. Before that Claude has the tools' names
+// alone, and a tool's description only once it loads that tool (measured
+// 2026-12-03 and 2026-12-24). So a tool's name must say what it gives, and a
+// rule that must hold from the first call is in the tool's description too.
+// How to use a tool goes in its description; what to do after a result goes in
+// that result or its error.
+const INSTRUCTIONS = `YouTube tools that run on the user's own computer. What each is for:
+- search: find videos, channels or playlists; what a channel posted lately.
+- video_stats: how given videos are doing now: views, likes, comments.
+- video_info: a video's title, channel, length, captions, and what is saved.
+- captions: what was said, from YouTube. Free.
+- transcribe: what was said, by which speaker, from a speech-to-text model.
+- stills: the frames at times you choose, for you to look at. Free.
+- gemini: a question about a clip, to a model that watches and hears it.
+- stored_videos, video_material, read_material: every saved video; what is
+  saved of one; one saved answer.
+- copy_answer, save_file, list_files, read_file: the user's own files.
+- delete_answer, delete_video_media: remove a saved answer, or kept media.
 
 For what was said, use captions first, usually enough. Use transcribe (a
 speech-to-text model, cheap) for speech without usable captions, or when it
