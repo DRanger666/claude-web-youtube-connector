@@ -2,15 +2,16 @@
 
 A remote MCP server that gives Claude on the web and in the Claude apps the
 YouTube tools that the [`work-with-youtube`](https://github.com/DRanger666/claude-code-youtube-skill)
-skill gives Claude Code: captions in the language spoken in the video; a
-speech-to-text transcript, with speakers, for a video without usable captions;
-still frames, such as slides or on-screen text, for Claude to look at itself;
-and Gemini, which can watch a clip. Both models are reached through OpenRouter.
+skill gives Claude Code: searching YouTube, with views and likes; captions in
+the language spoken in the video; a speech-to-text transcript, with speakers,
+for a video without usable captions; still frames, such as slides or on-screen
+text, for Claude to look at itself; and Gemini, which can watch a clip. Both
+models are reached through OpenRouter.
 
 claude.ai can use only connectors it reaches over the internet. This server is
 meant to run on your own computer, published through a tunnel (Tailscale Funnel,
-ngrok, or both), rather than on a rented server. That keeps your OpenRouter key
-on your computer, costs nothing while idle, and lets YouTube see an ordinary
+ngrok, or both), rather than on a rented server. That keeps your API keys on
+your computer, costs nothing while idle, and lets YouTube see an ordinary
 home connection; YouTube often blocks caption requests from data centers. The
 cost is that the connector works only while that computer is on and awake.
 
@@ -205,16 +206,24 @@ together from what the results report.
 
 ## Requirements
 
-- The `work-with-youtube` skill, commit `985d042` or later, installed by
-  following its README, with everything listed in the Requirements section of
-  its
-  [`SKILL.md`](https://github.com/DRanger666/claude-code-youtube-skill/blob/main/SKILL.md#requirements)
-  (Linux, its programs, the OpenRouter key, the YouTube Data API key for
-  `search_youtube` and `get_views_likes_and_comment_counts`, network), except
-  the YouTube MCP server, which the connector does not use. The connector runs
-  the skill's scripts, and `youtube_video.mjs` uses the youtubei.js library that
-  the skill's install puts beside it (`npm ci`).
-- systemd, to run the connector as a service, and Node 24.
+- The [`work-with-youtube`](https://github.com/DRanger666/claude-code-youtube-skill)
+  skill, commit `e2a084d` or later, installed on the same Linux computer by
+  following its README. The connector runs the skill's scripts, so it needs what
+  the skill's
+  [Requirements](https://github.com/DRanger666/claude-code-youtube-skill#requirements)
+  list: Python, Node.js, yt-dlp, uv and ffmpeg.
+- The skill's keys, which the scripts read from `~/.claude/secrets/`; the
+  connector has no keys of its own. Without a key, only its tools fail:
+
+  | Key | Tools that need it |
+  |---|---|
+  | YouTube Data API, free | `search_youtube`, `get_views_likes_and_comment_counts` |
+  | OpenRouter, paid | `transcribe_video_speech`, `ask_gemini_about_video_clip` |
+
+- Node.js 24 or later for the server itself. `npm ci` installs its three
+  libraries: the MCP SDK, Express and Zod.
+- systemd, to run the server as a service, and `jq` for one command in
+  [Install](#install).
 - A tunnel, or two: [Tailscale](https://tailscale.com), with HTTPS certificates
   and Funnel allowed for your tailnet in the admin console, or
   [ngrok](https://ngrok.com), whose free plan is enough. See
@@ -234,9 +243,9 @@ to the skill reaches it at once, and the two must agree on the scripts'
 arguments, on the lines they write to stderr, on the lines `stills.py` prints
 for its pictures, and on the functions `youtube_video.mjs` exports, which the
 server checks for when it starts. At startup the server runs `gemini_video.py`,
-`transcribe.py` and `stills.py`, each with every argument it can send and one
-deliberate fault (an empty clip, an empty span, something that is not a video),
-which the script rejects after reading the arguments and before doing anything
+`transcribe.py`, `stills.py` and `search.py`, each with every argument it can
+send and one deliberate fault (an empty clip, an empty span, something that is
+not a video, dates in the wrong order), which the script rejects after reading the arguments and before doing anything
 else, and asks the store script for its help text. If a script rejects an
 argument instead, the server refuses to start and says which;
 the service log shows it. `npm test` runs the same check.
