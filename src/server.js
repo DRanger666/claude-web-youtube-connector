@@ -161,11 +161,11 @@ async function runRequest(request, label, wait) {
 
 // What each kind of request downloads, said for that kind alone: a question
 // and stills work on the video, a transcript on its audio track.
-const downloadNote = 'A question needs the whole video, downloaded to this computer once, the first time it is needed, '
+const downloadNote = 'A question needs the whole video, downloaded to the user\'s computer once, the first time it is needed, '
   + 'which takes minutes on a long one (about 2.5 for 78 minutes); later requests on it start at once.';
-const stillsDownloadNote = 'Stills are cut from the whole video, which is downloaded to this computer once, the first time '
+const stillsDownloadNote = 'Stills are cut from the whole video, which is downloaded to the user\'s computer once, the first time '
   + 'it is needed; that takes minutes on a long one (about 2.5 for 78 minutes), and later stills of it come at once.';
-const audioNote = 'The first request on a video downloads its audio track to this computer once (about 1 MB a minute); '
+const audioNote = 'The first request on a video downloads its audio track to the user\'s computer once (about 1 MB a minute); '
   + 'later requests on it start at once.';
 const savedNote = 'Every answer is saved in the store, where list_saved_transcripts_and_answers lists it, and returned if it arrives in time; '
   + 'copy_saved_transcript_or_answer_to_user_files copies it to the user\'s files when they ask.';
@@ -236,7 +236,7 @@ export function createServer() {
 
   server.registerTool('get_title_length_caption_language_and_saved_work', {
     description: 'Title, channel, length, and the language of the spoken-language captions of a YouTube video, and '
-      + 'in its last line what is saved for it on this computer: each saved answer\'s kind and span (kept captions '
+      + 'in its last line what is saved for it on the user\'s computer: each saved answer\'s kind and span (kept captions '
       + 'too), and the kept media. Call it once when a video first comes up in a chat, before anything else on it, so that a saved '
       + 'answer can spare a paid request; there is no need to call it again for the same video.',
     inputSchema: { video },
@@ -324,7 +324,7 @@ export function createServer() {
   server.registerTool('get_video_frames_at_times', {
     description: 'Get still frames of a YouTube video at the times you give, as pictures to look at yourself, each after '
       + 'a line with its time: for slides, a board, on-screen text, code, numbers or anything else visible. They come at '
-      + 'the resolution kept on this computer, 720p for most videos. Free: no other model looks at them. In a 720p frame, '
+      + 'the resolution kept on the user\'s computer, 720p for most videos. Free: no other model looks at them. In a 720p frame, '
       + 'text 6 pixels high or more reads almost always right, 5 pixels only in part, and 4 hardly at all: write ? for a '
       + 'character you cannot make out, and say which readings are uncertain. Each picture takes room in the chat, so ask '
       + 'for the frames you need. They are not saved, and can be cut again at once; what you found stays only in this '
@@ -356,7 +356,7 @@ export function createServer() {
   }));
 
   server.registerTool('list_saved_videos', {
-    description: 'List the videos in the store on this computer, most recently used first: title, number of saved '
+    description: 'List the videos in the store on the user\'s computer, most recently used first: title, number of saved '
       + 'answers (Gemini\'s, speech-to-text transcripts and kept captions), kept media and the disk they use, last '
       + 'use; and the total against the media limit.',
     inputSchema: {},

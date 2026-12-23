@@ -36,7 +36,7 @@ and Claude on the web behave the same way, and a fix to the skill reaches both.
 | `read_saved_transcript_or_answer` | One saved answer, its record, or its reply (a transcript's every word's times, the caption events); with `start`/`end`, only the part of a timed one in that span |
 | `delete_downloaded_video_and_audio` | Delete a video's kept media, or only its video stream; its answers stay |
 | `delete_saved_transcript_or_answer` | Delete one saved answer and its record, when the user asks |
-| `copy_saved_transcript_or_answer_to_user_files` | Copy one saved answer (a Gemini answer, a transcript or kept captions) to a file in the saved-files folder, when the user asks; copied on this computer, not through the chat |
+| `copy_saved_transcript_or_answer_to_user_files` | Copy one saved answer (a Gemini answer, a transcript or kept captions) to a file in the saved-files folder, when the user asks; copied on the computer, not through the chat |
 | `list_user_files` | The files in the saved-files folder |
 | `read_user_file` | One saved file |
 | `save_text_to_user_file` | Text from the chat, such as notes or a summary, saved to a file |
@@ -108,8 +108,8 @@ is placed by when Claude needs it:
   name takes up to 38). Words that could mean anything, such as info, material
   or stats, are left out, and so is a name that only says which model answers.
   Asked for a video's views, Claude once loaded a tool called `video_info`,
-  found no views in it, and left this connector for another, while a tool here
-  could answer under a name that did not say so.
+  found no views in it, and left this connector for another, although one of its
+  other tools could answer, under a name that did not say so.
 - **For every later choice: the server's instructions.** What each tool is for,
   every one of them (a test checks that, and that the text stays under the cut),
   then the rules that span the tools (those needed from the first call are in
@@ -299,13 +299,13 @@ The service starts when you log in. To start it at boot without a login, run
 ## Choosing a tunnel
 
 The connector serves every address in `PUBLIC_URL` at once: the same tools,
-store, passphrase and queue behind each. With two tunnels running, a bad day for
-one is a switch in claude.ai, with nothing to change on the computer.
+store, passphrase and queue behind each. With two tunnels running, an outage of
+one needs only a switch in claude.ai, and no change on the computer.
 
 | | Tailscale Funnel | ngrok, free plan |
 |---|---|---|
 | Who can read the traffic | nobody on the way: the encryption ends on your computer | ngrok: the encryption ends on its servers |
-| Limits | none that matter here | 1 GB and 20,000 requests a month; a still is about 0.2 MB, and text hardly counts |
+| Limits | none that affect this use | 1 GB and 20,000 requests a month; a still is about 0.2 MB, and text is negligible |
 | Reliability | good, except that Tailscale picks the public relays, and when one of them fails, some calls fail until Tailscale repairs it | every call arrived in testing, over a short time |
 
 Tailscale works well for this, and is the private one. ngrok is the second

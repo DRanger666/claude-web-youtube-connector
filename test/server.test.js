@@ -115,9 +115,9 @@ test('the instructions arrive whole and name every tool, and each tool carries i
   assert.match(describe('transcribe_video_speech'), /marks no doubt/);
   assert.match(describe('transcribe_video_speech'), /one person can get two/);
   assert.match(describe('transcribe_video_speech'), /written as its sound/);
-  assert.match(describe('transcribe_video_speech'), /downloads its audio track to this computer once/);
+  assert.match(describe('transcribe_video_speech'), /downloads its audio track to the user's computer once/);
   assert.doesNotMatch(describe('transcribe_video_speech'), /never the video|only its audio/);
-  assert.doesNotMatch(describe('transcribe_video_speech'), /whole video to this computer/);
+  assert.doesNotMatch(describe('transcribe_video_speech'), /whole video to the user's computer/);
   await client.close();
 });
 
