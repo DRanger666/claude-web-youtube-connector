@@ -23,7 +23,8 @@ and Claude on the web behave the same way, and a fix to the skill reaches both.
 
 | Tool | What it does |
 |---|---|
-| `search` | Videos, channels or playlists by words, across YouTube or inside one channel, with each video's length, views, likes and number of comments; a channel alone gives its newest videos, a playlist alone its videos, and links to videos alone the same facts about those. It needs the skill's YouTube Data API key; nothing is saved |
+| `search_youtube` | Videos, channels or playlists by words, across YouTube or inside one channel, with each video's length, views, likes and number of comments; a channel alone gives its newest videos, a playlist alone its videos. It needs the skill's YouTube Data API key; nothing is saved |
+| `video_stats` | The views, likes and number of comments of up to 50 given videos, as they stand now, with their title, channel, date and length; needs the same key, takes none of the day's searches, and nothing is saved |
 | `video_info` | Title, channel, length, which spoken-language captions exist, and in one line what the store has saved for the video (the skill's `store.py brief`); Claude is asked to call it once when a video first comes up in a chat |
 | `captions` | Spoken-language captions as timestamped paragraphs, for the whole video or a time range; never machine-translated. The first read keeps the whole track in the store, and later reads come from there without asking YouTube |
 | `gemini` | A question about one clip of a video, sent as 360p video with its sound; the answer is always saved in the store |
@@ -87,19 +88,26 @@ and every record; answers are read through `read_material`.
 
 ## What Claude is told, and where
 
-claude.ai passes on only the first 4,095 characters of a server's instructions,
-then "… [truncated]", and only once one of the server's tools has run in the
-chat; until then Claude has only the tool descriptions, which arrive whole
-(all measured on 2026-12-03, not documented). claude.ai keeps a copy of the
+On claude.ai a chat starts with the tools' names and nothing else. Claude loads
+the tools whose names fit, and only then has their descriptions, whole. The
+server's instructions reach it with the message after one of the server's tools
+has run, and only their first 4,095 characters, then "… [truncated]" (measured
+on 2026-12-03 and 2026-12-24, not documented). Claude Code has the instructions
+from the start. claude.ai keeps a copy of the
 tool list and fetches it again when it connects to run a tool, so a change to
 the descriptions reaches new chats after any tool call, without reconnecting.
 Everything Claude is told also stays in the chat's context, where text that
 does not apply to the moment can mislead. So guidance
 is placed by when Claude needs it:
 
-- **Before choosing a tool: the server's instructions.** Only rules that span
-  the tools (those needed from the first call are in the tools' descriptions
-  too), kept short (a test caps them at 2,000 characters): captions first,
+- **For the first choice: the tool's name.** It says what the tool gives. Asked
+  for a video's views, Claude once loaded `video_info` by its name, found no
+  views in it, and left this connector for another, while a tool here could
+  answer under a name that did not say so.
+- **For every later choice: the server's instructions.** What each tool is for,
+  every one of them (a test checks that, and that the text stays under the cut),
+  then the rules that span the tools (those needed from the first call are in
+  the tools' descriptions too): captions first,
   `transcribe` for speech without them or for who said what; for what is shown,
   `stills`, at times found by a `gemini` overview or, without Gemini, from what
   is said, and only Gemini for motion; `video_info`
@@ -192,7 +200,7 @@ together from what the results report.
   following its README, with everything listed in the Requirements section of
   its [`SKILL.md`](https://github.com/DRanger666/claude-code-youtube-skill/blob/main/SKILL.md#requirements)
   (Linux, its programs, the OpenRouter key, the YouTube Data API key for
-  `search`, network), except the YouTube MCP server, which the connector does
+  `search_youtube` and `video_stats`, network), except the YouTube MCP server, which the connector does
   not use. The connector runs the skill's scripts, and `youtube_video.mjs` uses the
   youtubei.js library that the skill's install puts beside it (`npm ci`).
 - systemd, to run the connector as a service, and Node 24.
