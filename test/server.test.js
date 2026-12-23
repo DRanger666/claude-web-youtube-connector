@@ -3,8 +3,7 @@ import http from 'node:http';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { signIn, startServer } from './helpers.js';
 
 let server;
@@ -30,6 +29,42 @@ test('health answers without MCP', async () => {
   const response = await fetch(`${base}/health`);
   assert.equal(response.status, 200);
   assert.equal(await response.text(), 'awake\n');
+});
+
+// The specification of 2026-07-28 replaced the opening handshake with
+// server/discover. claude.ai asks it at the start of every chat and falls back
+// to initialize; Claude Code may use either.
+test('serves clients of both generations: the same instructions and tools', async () => {
+  const seen = [];
+  for (const versionNegotiation of [{ mode: 'legacy' }, { mode: { pin: '2026-07-28' } }]) {
+    const client = new Client({ name: 'test', version: '1' }, { versionNegotiation });
+    const requestInit = { headers: { authorization: `Bearer ${accessToken}` } };
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit }));
+    const files = await client.callTool({ name: 'list_user_files', arguments: {} });
+    assert.ok(!files.isError, files.content[0].text);
+    seen.push({ version: client.getNegotiatedProtocolVersion(), instructions: client.getInstructions(), tools: (await client.listTools()).tools });
+    await client.close();
+  }
+  const [old, modern] = seen;
+  assert.deepEqual([old.version < '2026', modern.version], [true, '2026-07-28']);
+  assert.ok(old.instructions.length > 1000);
+  assert.equal(modern.instructions, old.instructions);
+  assert.deepEqual(modern.tools, old.tools);
+});
+
+test('server/discover answers with the instructions, in one request', async () => {
+  const _meta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} };
+  const response = await fetch(`${base}/mcp`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${accessToken}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
+      'mcp-protocol-version': '2026-07-28', 'mcp-method': 'server/discover',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'server/discover', params: { _meta } }),
+  });
+  const { result } = JSON.parse((await response.text()).match(/^data: (.*)$/m)[1]);
+  assert.match(result.instructions, /YouTube/);
+  assert.ok(result.supportedVersions.includes('2026-07-28'));
 });
 
 test('lists exactly the YouTube tools and sends the usage rules', async () => {

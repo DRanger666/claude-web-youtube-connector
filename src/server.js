@@ -1,9 +1,8 @@
 // MCP server that gives Claude on the web this machine's YouTube tools.
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { createMcpExpressApp } from '@modelcontextprotocol/sdk/server/express.js';
-import { getOAuthProtectedResourceMetadataUrl, mcpAuthRouter } from '@modelcontextprotocol/sdk/server/auth/router.js';
-import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
+import { createMcpExpressApp, getOAuthProtectedResourceMetadataUrl, requireBearerAuth } from '@modelcontextprotocol/express';
+import { toNodeHandler } from '@modelcontextprotocol/node';
+import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
+import { mcpAuthRouter } from '@modelcontextprotocol/server-legacy/auth';
 import { z } from 'zod';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -205,7 +204,7 @@ export function createServer() {
       + 'than for pages; a channel alone and a playlist take none. The last line says how many are left: when it says they are '
       + 'running low, tell the user and keep the rest for what matters most to them. The results are not saved anywhere. Title and views do '
       + 'not show whether a video is good or right: when you recommend one you have not read, say so.',
-    inputSchema: {
+    inputSchema: z.object({
       words: z.string().optional().describe('What to search for, in the language the videos would use; -word leaves a word out, a|b finds either'),
       channel: z.string().optional().describe('Only this channel: its ID from a result, its @name or a link to it'),
       playlist: z.string().optional().describe('List this playlist, by its ID or link; only count and page go with it'),
@@ -221,7 +220,7 @@ export function createServer() {
       language: z.string().optional().describe('Lean towards this language, a code such as bn; others still come'),
       count: z.number().int().min(1).max(50).optional().describe('How many results; unset is 10'),
       page: z.string().optional().describe('The next page: the code at the end of the last result, with everything else the same'),
-    },
+    }),
     annotations: { readOnlyHint: true, openWorldHint: true },
   }, (request) => toolResult('search_youtube', () => searchYouTube(request)));
 
@@ -230,7 +229,7 @@ export function createServer() {
       + 'channel and the channel\'s ID, date, length and the start of its description. Give one video, or up to 50 together to '
       + 'compare them. The numbers are of this moment, so give the date with them. Nobody but a video\'s owner can see its '
       + 'dislikes. A video that is private or deleted is named as missing. Free, and nothing is saved.',
-    inputSchema: { videos: z.array(z.string()).min(1).max(50).describe('YouTube URLs or 11-character video IDs, for example ["dQw4w9WgXcQ"]') },
+    inputSchema: z.object({ videos: z.array(z.string()).min(1).max(50).describe('YouTube URLs or 11-character video IDs, for example ["dQw4w9WgXcQ"]') }),
     annotations: { readOnlyHint: true, openWorldHint: true },
   }, ({ videos }) => toolResult('get_views_likes_and_comment_counts', () => videoStats(videos)));
 
@@ -239,7 +238,7 @@ export function createServer() {
       + 'in its last line what is saved for it on the user\'s computer: each saved answer\'s kind and span (kept captions '
       + 'too), and the kept media. Call it once when a video first comes up in a chat, before anything else on it, so that a saved '
       + 'answer can spare a paid request; there is no need to call it again for the same video.',
-    inputSchema: { video },
+    inputSchema: z.object({ video }),
     annotations: { readOnlyHint: true },
   }, ({ video }) => toolResult('get_title_length_caption_language_and_saved_work', () => describeVideo(video)));
 
@@ -252,7 +251,7 @@ export function createServer() {
       + 'in the store (captions_0-ENDs_ID.md), and later reads come from there without asking YouTube; the header says '
       + 'which. A video without captions keeps nothing. To read kept captions from YouTube again, delete them with '
       + 'delete_saved_transcript_or_answer first, only if the user wants that.',
-    inputSchema: { video, start: seconds('Start').optional(), end: seconds('End').optional() },
+    inputSchema: z.object({ video, start: seconds('Start').optional(), end: seconds('End').optional() }),
   }, ({ video, start, end }) => toolResult('get_youtube_captions', () => transcript(video, start, end)));
 
   server.registerTool('ask_gemini_about_video_clip', {
@@ -262,13 +261,13 @@ export function createServer() {
       + 'to 1 second early: to look at a moment it timed at T, get the frames at T and T+1. Paid per request; a saved answer, which '
       + 'get_title_length_caption_language_and_saved_work lists, costs nothing. '
       + `${downloadNote} ${savedNote}`,
-    inputSchema: {
+    inputSchema: z.object({
       video,
       start: seconds('Clip start'),
       end: seconds('Clip end'),
       prompt: z.string().min(1).describe('What to ask about the clip, for example what happens when the speaker points at the board'),
       ...geminiSettings,
-    },
+    }),
     annotations: { openWorldHint: true },
   }, ({ video, start, end, prompt, wait, ...settings }) => toolResult('ask_gemini_about_video_clip', async () => {
     if (end <= start) throw new Error('end must be after start');
@@ -305,7 +304,7 @@ export function createServer() {
       + 'differently. It writes fillers, and in '
       + 'mixed speech often each language in its own script. Every word\'s times are kept beside it, under its whole name '
       + 'followed by .reply.json (speech_0-60s_ID.md.reply.json), which read_saved_transcript_or_answer reads by span, for finding the second a word was said.',
-    inputSchema: {
+    inputSchema: z.object({
       video,
       start: seconds('Start; unset is the start of the video').optional(),
       end: seconds('End; unset is the end of the video').optional(),
@@ -313,7 +312,7 @@ export function createServer() {
       note: z.string().optional().describe('Why this request, kept with its record'),
       allow_over_media_limit: allowOverMediaLimit,
       repeat: z.boolean().optional().describe('Send even if the same transcription is running; unset, that is refused'),
-    },
+    }),
     annotations: { openWorldHint: true },
   }, ({ video, start, end, wait, ...settings }) => toolResult('transcribe_video_speech', async () => {
     if (start !== undefined && end !== undefined && end <= start) throw new Error('end must be after start');
@@ -330,13 +329,13 @@ export function createServer() {
       + 'for the frames you need. They are not saved, and can be cut again at once; what you found stays only in this '
       + 'chat, so when the user wants it kept, write a note with the video\'s ID and the times in it, with save_text_to_user_file. '
       + `${stillsDownloadNote} If a download outlasts the call, the result says so: call again a little later.`,
-    inputSchema: {
+    inputSchema: z.object({
       video,
       times: z.array(z.number().min(0)).min(1).max(MAX_STILLS)
         .describe('When to take each still, in seconds from the start of the video; decimals allowed, for example '
           + `[2531, 2532]; at most ${MAX_STILLS} in one call`),
       allow_over_media_limit: allowOverMediaLimit,
-    },
+    }),
     annotations: { openWorldHint: true },
   }, ({ video, times, allow_over_media_limit }) => toolResult('get_video_frames_at_times', async () => {
     const id = videoId(video);
@@ -359,7 +358,7 @@ export function createServer() {
     description: 'List the videos in the store on the user\'s computer, most recently used first: title, number of saved '
       + 'answers (Gemini\'s, speech-to-text transcripts and kept captions), kept media and the disk they use, last '
       + 'use; and the total against the media limit.',
-    inputSchema: {},
+    inputSchema: z.object({}),
     annotations: { readOnlyHint: true },
   }, () => toolResult('list_saved_videos', () => storedVideos()));
 
@@ -373,7 +372,7 @@ export function createServer() {
       + 'The states are ok; partial, cut off, so do not rely on it; failed, with only its record; and running. Use it '
       + 'when get_title_length_caption_language_and_saved_work lists saved material that may cover the need, to see its details, and after a request started '
       + 'with wait set to false; read one with read_saved_transcript_or_answer.',
-    inputSchema: { video },
+    inputSchema: z.object({ video }),
     annotations: { readOnlyHint: true },
   }, ({ video }) => toolResult('list_saved_transcripts_and_answers', async () => {
     const text = await videoMaterial(video);
@@ -392,12 +391,12 @@ export function createServer() {
       + 'for those few seconds. Other answers and records have no times and are read whole. In a Gemini transcript '
       + 'that list_saved_transcripts_and_answers says marks doubt in its text, {word?} is a best reading of a poor sound, [unclear] sound '
       + 'that suggests no word, [crosstalk] voices that cannot be followed: keep the marks when you quote it.',
-    inputSchema: {
+    inputSchema: z.object({
       video,
       name: answerName,
       start: seconds('Only the part from').optional(),
       end: seconds('Only the part up to').optional(),
-    },
+    }),
     annotations: { readOnlyHint: true },
   }, ({ video, name, start, end }) => toolResult('read_saved_transcript_or_answer', () => readMaterial(video, name, start, end)));
 
@@ -406,14 +405,14 @@ export function createServer() {
       + 'and when a download is refused over the media limit, let them choose which to delete. Its saved answers '
       + 'are kept; a later request on the video downloads again what it needs. With video_only, only the video stream is '
       + 'deleted and the audio kept, which is enough for transcripts. Refused while a request on the video runs.',
-    inputSchema: { video, video_only: z.boolean().optional().describe('Delete only the video stream, keeping the audio') },
+    inputSchema: z.object({ video, video_only: z.boolean().optional().describe('Delete only the video stream, keeping the audio') }),
     annotations: { destructiveHint: true },
   }, ({ video, video_only }) => toolResult('delete_downloaded_video_and_audio', () => deleteVideoMedia(video, video_only)));
 
   server.registerTool('delete_saved_transcript_or_answer', {
     description: 'Delete one saved answer of a video, Gemini\'s, the speech-to-text model\'s or kept captions, with its '
       + 'record. Only when the user asks for that one to be deleted.',
-    inputSchema: { video, name: z.string().describe('The answer\'s name as list_saved_transcripts_and_answers shows it') },
+    inputSchema: z.object({ video, name: z.string().describe('The answer\'s name as list_saved_transcripts_and_answers shows it') }),
     annotations: { destructiveHint: true },
   }, ({ video, name }) => toolResult('delete_saved_transcript_or_answer', () => deleteAnswer(video, name)));
 
@@ -422,12 +421,12 @@ export function createServer() {
       + `${FILES_DIR} on the user's computer, only when the user asks to keep it there. The copy is made on the `
       + 'computer, so a long transcript does not pass through the chat; the store keeps its own copy. For part of an '
       + 'answer, or your own notes, use save_text_to_user_file instead.',
-    inputSchema: {
+    inputSchema: z.object({
       video,
       name: z.string().describe('The answer\'s name as list_saved_transcripts_and_answers shows it'),
       save_as: z.string().describe('Path inside the saved-files folder, for example Hegel/sec_75-76.md; folders are created as needed'),
       overwrite,
-    },
+    }),
   }, ({ video, name, save_as, overwrite }) => toolResult('copy_saved_transcript_or_answer_to_user_files', async () => {
     const destination = insidePath(save_as);
     if (existsSync(destination) && !overwrite) throw new Error(`${save_as} already exists; set overwrite to true to replace it`);
@@ -437,30 +436,32 @@ export function createServer() {
 
   server.registerTool('list_user_files', {
     description: `List the files saved in ${FILES_DIR} on the user's computer, or in one folder inside it.`,
-    inputSchema: { folder: z.string().optional().describe('A folder inside the saved-files folder') },
+    inputSchema: z.object({ folder: z.string().optional().describe('A folder inside the saved-files folder') }),
     annotations: { readOnlyHint: true },
   }, ({ folder }) => toolResult('list_user_files', () => listFiles(folder)));
 
   server.registerTool('read_user_file', {
     description: `Read a text file saved in ${FILES_DIR}.`,
-    inputSchema: { path: z.string().describe('Path inside the saved-files folder, as list_user_files shows it') },
+    inputSchema: z.object({ path: z.string().describe('Path inside the saved-files folder, as list_user_files shows it') }),
     annotations: { readOnlyHint: true },
   }, ({ path }) => toolResult('read_user_file', () => readText(path)));
 
   server.registerTool('save_text_to_user_file', {
     description: `Save text, such as notes or a summary, to a file in ${FILES_DIR} on the user's computer. Folders are created as needed.`,
-    inputSchema: {
+    inputSchema: z.object({
       path: z.string().describe('Path inside the saved-files folder, for example Hegel/notes.md'),
       content: z.string().describe('The text to save'),
       overwrite,
-    },
+    }),
   }, ({ path, content, overwrite }) => toolResult('save_text_to_user_file', () => writeText(path, content, overwrite)));
 
   return server;
 }
 
 export function createApp() {
-  const app = createMcpExpressApp({ host: HOST, allowedHosts: ['127.0.0.1', 'localhost', ...ROUTES.map(({ url }) => url.hostname)] });
+  const own = ['127.0.0.1', 'localhost', ...ROUTES.map(({ url }) => url.hostname)];
+  // A browser names the page a request comes from: our own sign-in page, or Claude's site.
+  const app = createMcpExpressApp({ host: HOST, allowedHosts: own, allowedOrigins: [...own, 'claude.ai', 'claude.com'] });
   // The tunnels forward from this machine; rate limits should count the address
   // they forward for, not the tunnel's own.
   app.set('trust proxy', 'loopback');
@@ -483,6 +484,16 @@ export function createApp() {
   app.use((req, res, next) => route(req).signInPages(req, res, next));
   app.use(provider.signInRouter());
 
+  // Serves both generations of MCP clients: since the specification of
+  // 2026-07-28 a client asks server/discover, whose answer holds the
+  // instructions; earlier ones open with initialize. Every request gets a
+  // server of its own, and nothing is kept between requests. The reply is a
+  // stream from the start, with a sign of life every 15 seconds, so a call
+  // that takes minutes is not silent on its way through a tunnel.
+  const mcp = toNodeHandler(createMcpHandler(createServer, {
+    responseMode: 'sse', onerror: (error) => console.log(short(`MCP: ${error.message}`)),
+  }));
+
   app.post('/mcp', (req, res, next) => route(req).signedIn(req, res, next), async (req, res) => {
     // One short line per request, so the service log shows what Claude asked
     // for, without keeping whole notes or transcripts; toolResult logs the end.
@@ -492,14 +503,7 @@ export function createApp() {
     const cut = (key, value) => (typeof value === 'string' && value.length > 80 ? `${value.slice(0, 80)}...` : value);
     const call = method === 'tools/call' ? `tools/call ${params?.name} ${JSON.stringify(params?.arguments, cut)}` : String(method);
     console.log(short(`${route(req).name}: ${call}`));
-    const server = createServer();
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    res.on('close', () => {
-      transport.close();
-      server.close();
-    });
-    await server.connect(transport);
-    await transport.handleRequest(req, res, req.body);
+    await mcp(req, res, req.body);
   });
 
   // Stateless: there is no session stream to open or close.

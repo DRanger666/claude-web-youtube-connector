@@ -6,7 +6,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import express from 'express';
-import { InvalidGrantError, InvalidTokenError, InvalidClientMetadataError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import { OAuthError, OAuthErrorCode } from '@modelcontextprotocol/server';
+import { InvalidGrantError, InvalidClientMetadataError } from '@modelcontextprotocol/server-legacy/auth';
 
 export const STATE_DIR = process.env.STATE_DIR ?? join(homedir(), '.local/state/claude-web-youtube-connector');
 const PASSPHRASE_FILE = join(STATE_DIR, 'passphrase');
@@ -109,6 +110,9 @@ export class PassphraseProvider {
       const target = new URL(signIn.params.redirectUri);
       target.searchParams.set('code', code);
       if (signIn.params.state !== undefined) target.searchParams.set('state', signIn.params.state);
+      // The sign-in metadata says every reply names who issued it (RFC 9207),
+      // so a client may refuse one that does not.
+      if (signIn.params.issuer !== undefined) target.searchParams.set('iss', signIn.params.issuer);
       res.redirect(target.href);
     });
     return router;
@@ -150,7 +154,7 @@ export class PassphraseProvider {
 
   async verifyAccessToken(accessToken) {
     const entry = this.state.accessTokens[accessToken];
-    if (!entry || entry.expiresAt < now()) throw new InvalidTokenError('Unknown or expired access token');
+    if (!entry || entry.expiresAt < now()) throw new OAuthError(OAuthErrorCode.InvalidToken, 'Unknown or expired access token');
     return { token: accessToken, clientId: entry.clientId, scopes: [], expiresAt: entry.expiresAt };
   }
 }

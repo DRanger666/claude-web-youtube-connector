@@ -60,9 +60,24 @@ test('the sign-in page names the client safely and rejects a wrong passphrase', 
   assert.match(named.page, /&#60;script&#62;alert\(1\)&#60;\/script&#62; wants to use/);
 });
 
+test('a browser may send the passphrase from the sign-in page, not from another site', async () => {
+  const from = async (origin) => {
+    const { id } = await startSignIn(base);
+    const response = await fetch(`${base}/sign-in`, {
+      method: 'POST', redirect: 'manual', body: new URLSearchParams({ id, passphrase: PASSPHRASE }), headers: { origin },
+    });
+    return response.status;
+  };
+  assert.equal(await from(PUBLIC_URL), 302);
+  assert.equal(await from('https://evil.example'), 403);
+});
+
 test('the passphrase gives tokens that open the tools, and the code works once', async () => {
   const { client, redirect, tokens } = await signIn(base);
   assert.equal(redirect.searchParams.get('state'), 'state-1');
+  const metadata = await (await fetch(`${base}/.well-known/oauth-authorization-server`)).json();
+  assert.equal(metadata.authorization_response_iss_parameter_supported, true);
+  assert.equal(redirect.searchParams.get('iss'), metadata.issuer, 'the reply names the issuer, as the metadata promises');
   assert.equal(tokens.token_type, 'bearer');
   assert.equal((await listTools(tokens.access_token)).status, 200);
   assert.equal((await listTools('made-up-token')).status, 401);
