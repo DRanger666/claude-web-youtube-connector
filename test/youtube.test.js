@@ -21,7 +21,7 @@ test('videoId refuses a link on another site, as the skill does', () => {
     /^Error: Not a YouTube video link or ID: https:\/\/example.com\/watch\?v=DStYkSO4Cc0$/);
 });
 
-// video_info's last line comes from the installed skill's store script.
+// get_title_length_caption_language_and_saved_work's last line comes from the installed skill's store script.
 test('savedFor says what the store has for a video, in one line', async () => {
   const store = mkdtempSync(join(tmpdir(), 'store-'));
   const before = process.env.YOUTUBE_STORE;

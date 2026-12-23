@@ -248,7 +248,7 @@ export async function checkSkillScripts() {
     execFile(python(), [STORE_SCRIPT, '--help'], { timeout: 30_000 }, (error, stdout, stderr) => resolve(`${stdout}${stderr}`));
   });
   if (!help.includes('{list,brief,show,read,copy,delete,delete-answer}')) throw outdated(STORE_SCRIPT, help);
-  // read takes a span (--start, --end), which read_material passes.
+  // read takes a span (--start, --end), which read_saved_transcript_or_answer passes.
   const readHelp = await new Promise((resolve) => {
     execFile(python(), [STORE_SCRIPT, 'read', '--help'], { timeout: 30_000 }, (error, stdout, stderr) => resolve(`${stdout}${stderr}`));
   });
