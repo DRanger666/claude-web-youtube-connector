@@ -74,6 +74,7 @@ test('the usage rules are short, and each tool carries its own guidance', async 
   // a video with automatic captions captionless.
   assert.doesNotMatch(JSON.stringify(tools.find((tool) => tool.name === 'search')), /caption|transcri|Gemini/i);
   assert.match(describe('search'), /channel alone for its newest videos/);
+  assert.match(describe('search'), /views, likes and comments of videos you already have links to/);
   assert.match(describe('search'), /not saved anywhere/);
   assert.match(describe('search'), /running low, tell the user/);
   assert.match(describe('captions'), />> means YouTube noticed a change of speaker: it never says who/);

@@ -10,7 +10,7 @@ import { join, resolve } from 'node:path';
 // Python scripts are found from the working folder.
 export const SKILL_DIR = resolve(process.env.SKILL_DIR ?? join(homedir(), '.claude/skills/work-with-youtube'));
 // The oldest skill commit this connector works with.
-const SKILL_COMMIT = '40ae39a';
+const SKILL_COMMIT = '985d042';
 const update = `update it (commit ${SKILL_COMMIT} or later) and reinstall it`;
 const VIDEO_SCRIPT = join(SKILL_DIR, 'scripts/youtube_video.mjs');
 // Everything about YouTube comes from the skill's youtube_video.mjs: reading
@@ -156,7 +156,9 @@ function searchArgs({ words, ...options }) {
   const args = [SEARCH_SCRIPT];
   for (const [name, value] of Object.entries(options)) {
     if (value === undefined || value === false) continue;
-    args.push(value === true ? `--${name.replaceAll('_', '-')}` : option(name.replaceAll('_', '-'), value));
+    const flag = name.replaceAll('_', '-');
+    if (value === true) args.push(`--${flag}`);
+    else for (const one of [value].flat()) args.push(option(flag, one));
   }
   return words === undefined ? args : [...args, '--', words];
 }
@@ -227,7 +229,7 @@ export async function checkSkillScripts() {
     [geminiArgs({ ...setting, start: 1, end: 0, prompt: 'startup check' }), 'Require 0 <= start < end'],
     [transcribeArgs(speech), 'Require start < end'],
     [stillsArgs('startup check', [1, 2.5], tmpdir(), true), 'Not a YouTube video link or ID: startup check'],
-    [searchArgs({ words: 'startup check', channel: '@startup', playlist: 'startup-check', type: 'video', length: 'long', after: '2026-01-02',
+    [searchArgs({ words: 'startup check', channel: '@startup', playlist: 'startup-check', videos: ['startup-chk'], type: 'video', length: 'long', after: '2026-01-02',
       before: '2026-01-01', most_viewed: true, hd: true, live: 'finished', country: 'BD', language: 'bn', count: 1, page: 'X' }),
     'Require after < before'],
   ];
