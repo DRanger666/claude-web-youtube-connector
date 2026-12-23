@@ -3,32 +3,12 @@ import http from 'node:http';
 import { after, before, test } from 'node:test';
 import { advice, checkRoute } from '../src/check-routes.js';
 import { routeOf, routesFrom } from '../src/routes.js';
-import { PUBLIC_URL, SECOND_URL, signIn, startServer } from './helpers.js';
+import { mcpRequest, PUBLIC_URL, SECOND_URL, send, signIn, startServer } from './helpers.js';
 
 let server;
 
 before(async () => { server = await startServer('routes'); });
 after(() => server.close());
-
-// fetch sets the Host header itself, so the tunnels' requests are made by hand.
-function through(host, path, { method = 'GET', token, body } = {}) {
-  return new Promise((resolve, reject) => {
-    const request = http.request(new URL(path, server.base), {
-      method,
-      headers: {
-        host, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
-      },
-    }, (response) => {
-      let text = '';
-      response.on('data', (chunk) => { text += chunk; });
-      response.on('end', () => resolve({ status: response.statusCode, headers: response.headers, text }));
-    });
-    request.on('error', reject);
-    request.end(body && JSON.stringify(body));
-  });
-}
-const listTools = { method: 'POST', body: { jsonrpc: '2.0', id: 1, method: 'tools/list' } };
 
 test('the settings name one route or several, and the log calls them by their tunnel', () => {
   assert.deepEqual(routesFrom('https://a-b.ngrok-free.dev').map(({ name, mcpUrl }) => [name, mcpUrl.href]),
@@ -42,24 +22,25 @@ test('the settings name one route or several, and the log calls them by their tu
 
 test('on each route, sign-in names that route\'s own address', async () => {
   for (const url of [PUBLIC_URL, SECOND_URL]) {
-    const { host } = new URL(url);
-    const refused = await through(host, '/mcp', listTools);
+    const refused = await mcpRequest(server.base, 'tools/list', { url });
     assert.equal(refused.status, 401);
     assert.ok(refused.headers['www-authenticate'].includes(`resource_metadata="${url}/.well-known/oauth-protected-resource/mcp"`));
-    const resource = JSON.parse((await through(host, '/.well-known/oauth-protected-resource/mcp')).text);
+    const resource = (await send(server.base, '/.well-known/oauth-protected-resource/mcp', { url })).json();
     assert.deepEqual([resource.resource, resource.authorization_servers], [`${url}/mcp`, [`${url}/`]]);
-    const metadata = JSON.parse((await through(host, '/.well-known/oauth-authorization-server')).text);
-    assert.deepEqual([metadata.issuer, metadata.authorization_endpoint, metadata.token_endpoint, metadata.registration_endpoint],
-      [`${url}/`, `${url}/authorize`, `${url}/token`, `${url}/register`]);
+    const metadata = (await send(server.base, '/.well-known/oauth-authorization-server', { url })).json();
+    assert.deepEqual([metadata.issuer, metadata.authorization_endpoint, metadata.token_endpoint],
+      [`${url}/`, `${url}/authorize`, `${url}/token`]);
   }
 });
 
-test('every route leads to the same server, and no other name does', async () => {
-  const { tokens } = await signIn(server.base);
-  for (const url of [PUBLIC_URL, SECOND_URL]) {
-    assert.equal((await through(new URL(url).host, '/mcp', { ...listTools, token: tokens.access_token })).status, 200, url);
-  }
-  assert.equal((await through('other.example', '/mcp', { ...listTools, token: tokens.access_token })).status, 403);
+test('every route leads to the tools with a sign-in of its own, and no other name does', async () => {
+  const statusOf = async (token, url) => (await mcpRequest(server.base, 'tools/list', { token, url })).status;
+  const first = (await signIn(server.base, PUBLIC_URL)).access_token;
+  const second = (await signIn(server.base, SECOND_URL)).access_token;
+  assert.deepEqual([await statusOf(first, PUBLIC_URL), await statusOf(second, SECOND_URL)], [200, 200]);
+  // A token is for the address it was asked for.
+  assert.deepEqual([await statusOf(first, SECOND_URL), await statusOf(second, PUBLIC_URL)], [401, 401]);
+  assert.equal(await statusOf(first, 'https://other.example'), 403);
 });
 
 test('a route with one dead address is unreliable, and with none that answers it is down', async () => {

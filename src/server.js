@@ -2,12 +2,11 @@
 import { createMcpExpressApp, getOAuthProtectedResourceMetadataUrl, requireBearerAuth } from '@modelcontextprotocol/express';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
-import { mcpAuthRouter } from '@modelcontextprotocol/server-legacy/auth';
 import { z } from 'zod';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { PassphraseProvider } from './auth.js';
+import { SignIn } from './auth.js';
 import { FILES_DIR, insidePath, listFiles, readText, writeText } from './files.js';
 import { MAX_RUNNING, fileName, jobsFor, startJob } from './jobs.js';
 import { routeOf, routesFrom } from './routes.js';
@@ -458,60 +457,47 @@ export function createServer() {
   return server;
 }
 
-export function createApp() {
-  const own = ['127.0.0.1', 'localhost', ...ROUTES.map(({ url }) => url.hostname)];
-  // A browser names the page a request comes from: our own sign-in page, or Claude's site.
-  const app = createMcpExpressApp({ host: HOST, allowedHosts: own, allowedOrigins: [...own, 'claude.ai', 'claude.com'] });
+export function createApp(getDocument) {
+  const names = ['127.0.0.1', 'localhost', ...ROUTES.map(({ url }) => url.hostname)];
+  // Claude's servers name no origin. A browser does when it sends the sign-in
+  // form, and then it has to be this server's own page.
+  const app = createMcpExpressApp({ host: HOST, allowedHosts: names, allowedOrigins: names });
   // The tunnels forward from this machine; rate limits should count the address
   // they forward for, not the tunnel's own.
   app.set('trust proxy', 'loopback');
 
   app.get('/health', (req, res) => res.type('text/plain').send('awake\n'));
 
-  const provider = new PassphraseProvider();
-  // Claude checks that the sign-in pages name the address it asked, so each
-  // route has its own; the clients, the tokens and the passphrase are shared.
+  // One sign-in for every route: the same passphrase, and tokens in one file.
+  const signIn = new SignIn(getDocument);
   const routes = ROUTES.map((route) => ({
     ...route,
-    signInPages: mcpAuthRouter({
-      provider, issuerUrl: route.url, resourceServerUrl: route.mcpUrl, resourceName: 'YouTube on my computer',
-    }),
+    signInPages: signIn.router(route),
     signedIn: requireBearerAuth({
-      verifier: provider, resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(route.mcpUrl),
+      verifier: signIn, expectedResource: route.mcpUrl, resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(route.mcpUrl),
     }),
   }));
   const route = (req) => routeOf(routes, req.headers.host);
   app.use((req, res, next) => route(req).signInPages(req, res, next));
-  app.use(provider.signInRouter());
 
-  // Serves both generations of MCP clients: since the specification of
-  // 2026-07-28 a client asks server/discover, whose answer holds the
-  // instructions; earlier ones open with initialize. Every request gets a
-  // server of its own, and nothing is kept between requests. The reply is a
-  // stream from the start, with a sign of life every 15 seconds, so a call
-  // that takes minutes is not silent on its way through a tunnel.
+  // Every request gets a server of its own, and nothing is kept between them.
+  // The reply is a stream from the start, with a sign of life every 15 seconds,
+  // so a call that takes minutes is not silent on its way through a tunnel.
   const mcp = toNodeHandler(createMcpHandler(createServer, {
     responseMode: 'sse', onerror: (error) => console.log(short(`MCP: ${error.message}`)),
   }));
 
-  app.post('/mcp', (req, res, next) => route(req).signedIn(req, res, next), async (req, res) => {
+  app.all('/mcp', (req, res, next) => route(req).signedIn(req, res, next), async (req, res) => {
     // One short line per request, so the service log shows what Claude asked
     // for, without keeping whole notes or transcripts; toolResult logs the end.
     const { method, params } = req.body ?? {};
     // Long values (prompts, note text) are cut one by one, so a long prompt
     // cannot push the other arguments out of the line.
     const cut = (key, value) => (typeof value === 'string' && value.length > 80 ? `${value.slice(0, 80)}...` : value);
-    const call = method === 'tools/call' ? `tools/call ${params?.name} ${JSON.stringify(params?.arguments, cut)}` : String(method);
+    const call = method === 'tools/call' ? `tools/call ${params?.name} ${JSON.stringify(params?.arguments, cut)}` : method ?? req.method;
     console.log(short(`${route(req).name}: ${call}`));
     await mcp(req, res, req.body);
   });
-
-  // Stateless: there is no session stream to open or close.
-  const notAllowed = (req, res) => res.status(405).json({
-    jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed' }, id: null,
-  });
-  app.get('/mcp', notAllowed);
-  app.delete('/mcp', notAllowed);
 
   return app;
 }

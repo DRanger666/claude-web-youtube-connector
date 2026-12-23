@@ -7,8 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { signIn, startServer } from './helpers.js';
+import { connectClient, signIn, startServer } from './helpers.js';
 
 process.env.PYTHON = join(import.meta.dirname, 'fake-python.sh');
 process.env.WAIT_SECONDS = '1';
@@ -18,10 +17,7 @@ let client;
 
 before(async () => {
   server = await startServer('gemini');
-  const accessToken = (await signIn(server.base)).tokens.access_token;
-  client = new Client({ name: 'test', version: '1' });
-  const requestInit = { headers: { authorization: `Bearer ${accessToken}` } };
-  await client.connect(new StreamableHTTPClientTransport(new URL(`${server.base}/mcp`), { requestInit }));
+  client = await connectClient(server.base, (await signIn(server.base)).access_token);
 });
 
 after(async () => {
