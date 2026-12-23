@@ -220,8 +220,8 @@ together from what the results report.
   | YouTube Data API, free | `search_youtube`, `get_views_likes_and_comment_counts` |
   | OpenRouter, paid | `transcribe_video_speech`, `ask_gemini_about_video_clip` |
 
-- Node.js 24 or later for the server itself. `npm ci` installs its three
-  libraries: the MCP SDK, Express and Zod.
+- Node.js 24 or later for the server itself. `npm ci` installs its libraries,
+  listed under [Versions and updates](#versions-and-updates).
 - systemd, to run the server as a service, and `jq` for one command in
   [Install](#install).
 - A tunnel, or two: [Tailscale](https://tailscale.com), with HTTPS certificates
@@ -351,16 +351,20 @@ relay shows.
 
 | | Version | Updated |
 |---|---|---|
-| `@modelcontextprotocol/sdk` (the MCP protocol and the OAuth endpoints), Express (the web server), Zod (checks what the tools are given) | locked exactly, in [`package.json`](package.json) and, with every package they bring, [`package-lock.json`](package-lock.json) | by hand |
+| `@modelcontextprotocol/server`, `/node` and `/express` (the MCP protocol, and its checks on every request), Express (the web server), express-rate-limit (limits on the sign-in pages), Zod (checks what the tools are given) | locked exactly, in [`package.json`](package.json) and, with every package they bring, [`package-lock.json`](package-lock.json) | by hand |
+| `@modelcontextprotocol/client` (the tests' own client) | the same | by hand, with the server's |
 | Node.js | 24 or later | with the system |
 | the `work-with-youtube` skill | the commit under [Requirements](#requirements), or later; checked when the server starts | by hand, with this repository |
 | yt-dlp, youtubei.js, ffmpeg | the skill's: see its [Versions and updates](https://github.com/DRanger666/claude-code-youtube-skill#versions-and-updates) | as described there |
 | Tailscale, ngrok | not tied to a version | with the system, or as each describes |
 
-The three libraries are locked so that an install today and one in a year run the
-same code. Since the server is reachable from the internet, a security notice is
-the main reason to update them; the other is a change in how claude.ai talks to
-MCP servers. To see whether there is either, and to move to a version:
+The libraries are locked so that an install today and one in a year run the same
+code. Since the server is reachable from the internet, a security notice is the
+main reason to update them; the other is a change in how claude.ai talks to MCP
+servers. The server speaks one version of the
+[MCP specification](https://modelcontextprotocol.io/specification/2026-07-28),
+2026-07-28, which claude.ai and Claude Code both use, and refuses a client that
+knows only an earlier one. To see what is new, and to move to a version:
 
 ```sh
 npm outdated
@@ -388,15 +392,17 @@ it went:
 | YouTube via ngrok | `https://YOUR-NAME.ngrok-free.dev/mcp` |
 
 - Sign-in method: keep **OAuth**, which claude.ai detects.
-- OAuth client: keep **Automatic registration (DCR)**. The server supports
-  dynamic client registration, not Claude's published identity (CIMD).
+- OAuth client: keep **Claude's OAuth client (CIMD)**, also called **Use
+  Claude's published identity**. It is the only kind the server accepts.
 - claude.ai may warn that the server took longer than 5 seconds and that some
   checks were skipped. The delay is in the route through Tailscale's relays;
   in testing, the connection worked despite the warning.
 
 Connect, type your passphrase on the page titled "YouTube connector", and choose
-Allow. On the way to that page, ngrok's free plan shows a warning page of its own;
-continue to the site. The connector then works in claude.ai, in the Claude apps,
+Allow. The page says who is asking and which site it returns to, which for Claude
+is `claude.ai`. On the way to it, ngrok's free plan shows a warning page of its
+own; continue to the site. Sign in once for each connector, since a sign-in is
+good for one address. The connector then works in claude.ai, in the Claude apps,
 and in Claude Code signed in with the same account.
 
 ### Switching routes
@@ -438,23 +444,32 @@ says whether the connector is running, and which routes work. Then:
 ## Sign-in and what is exposed
 
 Every MCP request needs a token, which the server gives to whoever types the
-passphrase. Access tokens last an hour; refresh tokens last 90 days and are
-replaced each time Claude uses one.
+passphrase. A token opens only the address it was given for. Access tokens last
+an hour; refresh tokens last 90 days and are replaced each time Claude uses one,
+so a connector in use stays signed in.
 
 Anyone who finds an address can:
 
 - read the sign-in page, the public OAuth metadata, and `/health`
-- register a client (20 an hour from one place on each route, the MCP SDK's
-  limit), but only one
-  that sends sign-in codes to claude.ai, claude.com, or a program on the same
-  computer
+- open a sign-in page in Claude's name, though a code from it goes only where
+  Claude's own published details say: to claude.ai, or, for Claude Code, to a
+  program on the computer where the page is open, which the page then warns about
 - guess the passphrase ten times an hour; after that sign-in is closed to
   everyone, you included, until the hour has passed
 
-The OAuth endpoints (discovery, registration, PKCE, token requests) are the MCP
-SDK's; `src/auth.js` only decides who gets a token. The passphrase hash, and
-the registered clients and their tokens in `auth.json`, are kept in
-`~/.local/state/claude-web-youtube-connector` with owner-only permissions.
+`src/auth.js` is the server's own OAuth authorization server, small because it
+serves one person and one kind of client. It follows the authorization part of
+the MCP specification: a client is named by the address of a document that
+describes it ([Client ID Metadata Document](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)),
+which the server reads from claude.ai or claude.com and nowhere else; there are
+no client passwords and no registrations to keep; and PKCE, required of every
+client, makes a code useless to anyone who did not ask for it. The MCP library
+checks the token on each request, and that the request names one of the server's
+own addresses.
+
+The passphrase, as a scrypt hash, and `tokens.json`, which holds only hashes of
+the tokens, are in `~/.local/state/claude-web-youtube-connector` with owner-only
+permissions.
 
 ## Day to day
 
@@ -463,11 +478,11 @@ the registered clients and their tokens in `auth.json`, are kept in
 | See what Claude called, and by which route | `journalctl --user -u claude-web-youtube-connector -n 30` |
 | See which routes work | `npm run check-routes` |
 | Change the passphrase | `npm run set-passphrase` (takes effect at the next sign-in) |
-| Sign every client out | stop the service, delete `~/.local/state/claude-web-youtube-connector/auth.json`, start it |
+| Sign every client out | stop the service, delete `~/.local/state/claude-web-youtube-connector/tokens.json`, start it |
 | Take it off the internet | `tailscale funnel --https=443 off`, and `systemctl --user disable --now claude-web-youtube-connector-ngrok` |
 | Stop it | `systemctl --user disable --now claude-web-youtube-connector` |
 
-Delete `auth.json` only while the service is stopped: the server keeps tokens
+Delete `tokens.json` only while the service is stopped: the server keeps tokens
 in memory and would write the file back.
 
 ## Settings
@@ -478,7 +493,7 @@ Environment variables, all optional except `PUBLIC_URL` once it is published:
 |---|---|---|
 | `PUBLIC_URL` | `http://127.0.0.1:PORT` | The addresses Claude uses, separated by spaces; also the only host names accepted besides localhost, a defense against DNS rebinding |
 | `PORT` | `8790` | Local port; the server listens only on 127.0.0.1 |
-| `STATE_DIR` | `~/.local/state/claude-web-youtube-connector` | Passphrase hash, clients and tokens |
+| `STATE_DIR` | `~/.local/state/claude-web-youtube-connector` | The passphrase and the tokens, both as hashes |
 | `SKILL_DIR` | `~/.claude/skills/work-with-youtube` | The installed skill |
 | `PYTHON` | `python3` | Interpreter for the skill's Python scripts, which need only the standard library |
 | `WAIT_SECONDS` | `200` | How long a request's call waits before returning the answer's name instead |
