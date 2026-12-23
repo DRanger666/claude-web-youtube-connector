@@ -119,7 +119,10 @@ test('search passes on what was asked, the words last and after --', async () =>
   assert.equal(await call('search', { words: '-shorts physics', channel: '@physics', most_viewed: true, hd: false, after: '2026-01-01', count: 5 }),
     '[--channel=@physics][--after=2026-01-01][--most-viewed][--count=5][--][-shorts physics]');
   assert.equal(await call('search', { channel: '@physics' }), '[--channel=@physics]');
-  assert.equal(await call('search', { videos: ['-aaaaaaaaaa', 'https://youtu.be/bbbbbbbbbbb'] }),
+});
+
+test('video_stats looks up each video, an ID that begins with a hyphen too', async () => {
+  assert.equal(await call('video_stats', { videos: ['-aaaaaaaaaa', 'https://youtu.be/bbbbbbbbbbb'] }),
     '[--videos=-aaaaaaaaaa][--videos=https://youtu.be/bbbbbbbbbbb]');
 });
 

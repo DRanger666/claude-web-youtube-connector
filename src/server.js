@@ -13,7 +13,7 @@ import { FILES_DIR, insidePath, listFiles, readText, writeText } from './files.j
 import { MAX_RUNNING, fileName, jobsFor, startJob } from './jobs.js';
 import { routeOf, routesFrom } from './routes.js';
 import {
-  checkSkillScripts, copyAnswer, cutStills, deleteAnswer, deleteVideoMedia, describeVideo, readMaterial, searchYouTube, storedVideos, transcript,
+  checkSkillScripts, copyAnswer, cutStills, deleteAnswer, deleteVideoMedia, describeVideo, readMaterial, searchYouTube, videoStats, storedVideos, transcript,
   videoId, videoMaterial,
 } from './youtube.js';
 
@@ -182,16 +182,14 @@ export function createServer() {
       + 'of comments and the start of its description. When a channel in the results interests the user, go on inside it: '
       + 'give channel with words to search only there, channel alone for its newest videos (all of them, Shorts and '
       + 'streams included), or channel with most_viewed. For what is new on a topic, give words and after. A playlist '
-      + 'alone lists its videos. For the views, likes and comments of videos you already have links to, or to compare them, give '
-      + 'videos alone: the numbers are of this moment. Google gives 100 searches a day, and each page is one, so ask for a higher count rather '
-      + 'than for pages; a channel alone, a playlist and videos take none. The last line says how many are left: when it says they are '
+      + 'alone lists its videos. Google gives 100 searches a day, and each page is one, so ask for a higher count rather '
+      + 'than for pages; a channel alone and a playlist take none. The last line says how many are left: when it says they are '
       + 'running low, tell the user and keep the rest for what matters most to them. The results are not saved anywhere. Title and views do '
       + 'not show whether a video is good or right: when you recommend one you have not read, say so.',
     inputSchema: {
       words: z.string().optional().describe('What to search for, in the language the videos would use; -word leaves a word out, a|b finds either'),
       channel: z.string().optional().describe('Only this channel: its ID from a result, its @name or a link to it'),
       playlist: z.string().optional().describe('List this playlist, by its ID or link; only count and page go with it'),
-      videos: z.array(z.string()).min(1).max(50).optional().describe('Look up these videos, by link or ID; nothing else goes with it'),
       type: z.enum(['video', 'channel', 'playlist']).optional().describe('What to find; unset is video'),
       length: z.enum(['short', 'medium', 'long']).optional().describe('Under 4 minutes, 4 to 20, or over 20'),
       after: day('Published on this day or later, YYYY-MM-DD'),
@@ -207,6 +205,15 @@ export function createServer() {
     },
     annotations: { readOnlyHint: true, openWorldHint: true },
   }, (request) => toolResult('search', () => searchYouTube(request)));
+
+  server.registerTool('video_stats', {
+    description: 'How YouTube videos are doing right now: views, likes and number of comments, with each video\'s title, link, '
+      + 'channel and the channel\'s ID, date, length and the start of its description. Give one video, or up to 50 together to '
+      + 'compare them. The numbers are of this moment, so give the date with them. Nobody but a video\'s owner can see its '
+      + 'dislikes. A video that is private or deleted is named as missing. Free, and nothing is saved.',
+    inputSchema: { videos: z.array(z.string()).min(1).max(50).describe('YouTube URLs or 11-character video IDs, for example ["dQw4w9WgXcQ"]') },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  }, ({ videos }) => toolResult('video_stats', () => videoStats(videos)));
 
   server.registerTool('video_info', {
     description: 'Title, channel, length, and the language of the spoken-language captions of a YouTube video, and '

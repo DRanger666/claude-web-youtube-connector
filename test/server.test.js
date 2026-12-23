@@ -37,7 +37,8 @@ test('lists exactly the YouTube tools and sends the usage rules', async () => {
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((tool) => tool.name).sort(),
     ['captions', 'copy_answer', 'delete_answer', 'delete_video_media', 'gemini', 'list_files', 'read_file',
-      'read_material', 'save_file', 'search', 'stills', 'stored_videos', 'transcribe', 'video_info', 'video_material']);
+      'read_material', 'save_file', 'search', 'stills', 'stored_videos', 'transcribe', 'video_info', 'video_material',
+      'video_stats']);
   // One place says which tool to use when; a tool's description speaks of itself.
   assert.match(client.getInstructions(), /captions first.*\btranscribe\b.*without usable captions, or when it\s+matters who said what/s);
   assert.match(client.getInstructions(), /look yourself: stills.*ask\s+gemini for a visual overview.*If Gemini is unavailable.*captions or\s+transcript.*only gemini can\s+see/s);
@@ -74,7 +75,7 @@ test('the usage rules are short, and each tool carries its own guidance', async 
   // a video with automatic captions captionless.
   assert.doesNotMatch(JSON.stringify(tools.find((tool) => tool.name === 'search')), /caption|transcri|Gemini/i);
   assert.match(describe('search'), /channel alone for its newest videos/);
-  assert.match(describe('search'), /views, likes and comments of videos you already have links to/);
+  assert.match(describe('video_stats'), /views, likes and number of comments/);
   assert.match(describe('search'), /not saved anywhere/);
   assert.match(describe('search'), /running low, tell the user/);
   assert.match(describe('captions'), />> means YouTube noticed a change of speaker: it never says who/);

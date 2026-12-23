@@ -163,14 +163,18 @@ function searchArgs({ words, ...options }) {
   return words === undefined ? args : [...args, '--', words];
 }
 
-export const searchYouTube = (request) => new Promise((resolve, reject) => {
-  execFile(python(), searchArgs(request), { timeout: SEARCH_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+const runSearch = (args) => new Promise((resolve, reject) => {
+  execFile(python(), args, { timeout: SEARCH_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
     if (!error) return resolve(String(stdout).trimEnd());
     // For options that do not go together, the reason follows the usage.
     const said = String(stderr).trim();
     return reject(new Error(said.split('search.py: error: ').at(-1) || error.message));
   });
 });
+
+export const searchYouTube = (request) => runSearch(searchArgs(request));
+
+export const videoStats = (videos) => runSearch(searchArgs({ videos }));
 
 // The store: the skill's store script lists the videos, shows and reads a
 // video's saved answers, and deletes media or an answer. IDs go after --,
