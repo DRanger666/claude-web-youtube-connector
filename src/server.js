@@ -183,7 +183,8 @@ export function createServer() {
       + 'give channel with words to search only there, channel alone for its newest videos (all of them, Shorts and '
       + 'streams included), or channel with most_viewed. For what is new on a topic, give words and after. A playlist '
       + 'alone lists its videos. Google gives 100 searches a day, and each page is one, so ask for a higher count rather '
-      + 'than for pages; a channel alone and a playlist take none. The results are not saved anywhere. Title and views do '
+      + 'than for pages; a channel alone and a playlist take none. The last line says how many are left: when it says they are '
+      + 'running low, tell the user and keep the rest for what matters most to them. The results are not saved anywhere. Title and views do '
       + 'not show whether a video is good or right: when you recommend one you have not read, say so.',
     inputSchema: {
       words: z.string().optional().describe('What to search for, in the language the videos would use; -word leaves a word out, a|b finds either'),
