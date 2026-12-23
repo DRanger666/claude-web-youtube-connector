@@ -24,21 +24,21 @@ and Claude on the web behave the same way, and a fix to the skill reaches both.
 | Tool | What it does |
 |---|---|
 | `search_youtube` | Videos, channels or playlists by words, across YouTube or inside one channel, with each video's length, views, likes and number of comments; a channel alone gives its newest videos, a playlist alone its videos. It needs the skill's YouTube Data API key; nothing is saved |
-| `video_stats` | The views, likes and number of comments of up to 50 given videos, as they stand now, with their title, channel, date and length; needs the same key, takes none of the day's searches, and nothing is saved |
-| `video_info` | Title, channel, length, which spoken-language captions exist, and in one line what the store has saved for the video (the skill's `store.py brief`); Claude is asked to call it once when a video first comes up in a chat |
-| `captions` | Spoken-language captions as timestamped paragraphs, for the whole video or a time range; never machine-translated. The first read keeps the whole track in the store, and later reads come from there without asking YouTube |
-| `gemini` | A question about one clip of a video, sent as 360p video with its sound; the answer is always saved in the store |
-| `transcribe` | A speech-to-text transcript of a video's sound by Microsoft's MAI-Transcribe 2.5, the whole video in one request unless a span is given: lines with video time and a speaker number; no doubt marks, which the tool's description tells Claude; saved in the store like `gemini`'s answers |
-| `stills` | The frames at the times Claude gives, up to 20 in a call, as pictures in the chat, at the video's kept resolution (720p for most): Claude looks at them itself, so it is free; nothing is saved |
-| `stored_videos` | The videos in the store: title, saved answers, kept media and their size, last use |
-| `video_material` | One video's saved answers (span, settings, date, state, and how each finished request ended) and kept media, and this server's requests for it |
-| `read_material` | One saved answer, its record, or its reply (a transcript's every word's times, the caption events); with `start`/`end`, only the part of a timed one in that span |
-| `delete_video_media` | Delete a video's kept media, or only its video stream; its answers stay |
-| `delete_answer` | Delete one saved answer and its record, when the user asks |
-| `copy_answer` | Copy one saved answer (a Gemini answer, a transcript or kept captions) to a file in the saved-files folder, when the user asks; copied on this computer, not through the chat |
-| `list_files` | The files in the saved-files folder |
-| `read_file` | One saved file |
-| `save_file` | Text from the chat, such as notes or a summary, saved to a file |
+| `get_views_likes_and_comment_counts` | The views, likes and number of comments of up to 50 given videos, as they stand now, with their title, channel, date and length; needs the same key, takes none of the day's searches, and nothing is saved |
+| `get_title_length_caption_language_and_saved_work` | Title, channel, length, which spoken-language captions exist, and in one line what the store has saved for the video (the skill's `store.py brief`); Claude is asked to call it once when a video first comes up in a chat |
+| `get_youtube_captions` | Spoken-language captions as timestamped paragraphs, for the whole video or a time range; never machine-translated. The first read keeps the whole track in the store, and later reads come from there without asking YouTube |
+| `ask_gemini_about_video_clip` | A question about one clip of a video, sent as 360p video with its sound; the answer is always saved in the store |
+| `transcribe_video_speech` | A speech-to-text transcript of a video's sound by Microsoft's MAI-Transcribe 2.5, the whole video in one request unless a span is given: lines with video time and a speaker number; no doubt marks, which the tool's description tells Claude; saved in the store like `ask_gemini_about_video_clip`'s answers |
+| `get_video_frames_at_times` | The frames at the times Claude gives, up to 20 in a call, as pictures in the chat, at the video's kept resolution (720p for most): Claude looks at them itself, so it is free; nothing is saved |
+| `list_saved_videos` | The videos in the store: title, saved answers, kept media and their size, last use |
+| `list_saved_transcripts_and_answers` | One video's saved answers (span, settings, date, state, and how each finished request ended) and kept media, and this server's requests for it |
+| `read_saved_transcript_or_answer` | One saved answer, its record, or its reply (a transcript's every word's times, the caption events); with `start`/`end`, only the part of a timed one in that span |
+| `delete_downloaded_video_and_audio` | Delete a video's kept media, or only its video stream; its answers stay |
+| `delete_saved_transcript_or_answer` | Delete one saved answer and its record, when the user asks |
+| `copy_saved_transcript_or_answer_to_user_files` | Copy one saved answer (a Gemini answer, a transcript or kept captions) to a file in the saved-files folder, when the user asks; copied on this computer, not through the chat |
+| `list_user_files` | The files in the saved-files folder |
+| `read_user_file` | One saved file |
+| `save_text_to_user_file` | Text from the chat, such as notes or a summary, saved to a file |
 
 ## The store
 
@@ -58,33 +58,34 @@ and the audio track for a question or stills. Only one download runs at a time,
 for Claude Code and the connector together. The download runs inside the
 request's job, so a first request on a long video can take minutes (about 2.5
 for 78 minutes); the `wait` setting's description tells Claude to start it with
-`wait: false`. `stills` has no job: a call that a download outlasts says so, the
-download goes on, and Claude calls again. A download has no time limit while it is receiving data: the
-skill stops it only when nothing has arrived for 2 minutes (see the skill's
-README, "Media"). A job's own limit is 3 hours, a backstop against a hung
-process only, set well above what a long video's download takes.
-Before a download, its size is checked against the store's limits (5 GB of kept
-media, 5 GB of disk left free, in its `settings.json`). Over the media limit,
-the request is refused with the kept videos listed least recently used first,
-and the refusal itself tells Claude to ask the user what to delete, or whether
-to send the request again with `allow_over_media_limit`. The free-space limit is
-never passed.
+`wait: false`. `get_video_frames_at_times` has no job: a call that a download
+outlasts says so, the download goes on, and Claude calls again. A download has
+no time limit while it is receiving data: the skill stops it only when nothing
+has arrived for 2 minutes (see the skill's README, "Media"). A job's own limit
+is 3 hours, a backstop against a hung process only, set well above what a long
+video's download takes. Before a download, its size is checked against the
+store's limits (5 GB of kept media, 5 GB of disk left free, in its
+`settings.json`). Over the media limit, the request is refused with the kept
+videos listed least recently used first, and the refusal itself tells Claude to
+ask the user what to delete, or whether to send the request again with
+`allow_over_media_limit`. The free-space limit is never passed.
 
 ## The saved-files folder
 
 The saved-files folder is the store's `files/` (`~/YouTube_store/files`, or
 `$YOUTUBE_STORE/files`), shared with Claude Code. It holds what the user chose
-to keep, and anything they put there for Claude to read. Everything a
-request gives, captions included, is kept once, in the store; `copy_answer`
-copies a saved answer into the folder when the user asks (the skill's
-`store.py copy`), and `save_file` writes Claude's own notes or summaries. No
-request tool writes a copy of its own: it would be made before anyone had
-read the answer, and the store would know nothing about it.
-`list_files` and `read_file` work in the same folder. Paths are
-relative to it, paths that leave it are refused, and an existing file is
-replaced only when Claude sets `overwrite`. So these four tools reach
-`files/` and nothing else in the store, which also holds the YouTube session
-and every record; answers are read through `read_material`.
+to keep, and anything they put there for Claude to read. Everything a request
+gives, captions included, is kept once, in the store;
+`copy_saved_transcript_or_answer_to_user_files` copies a saved answer into the
+folder when the user asks (the skill's `store.py copy`), and
+`save_text_to_user_file` writes Claude's own notes or summaries. No request tool
+writes a copy of its own: it would be made before anyone had read the answer,
+and the store would know nothing about it. `list_user_files` and
+`read_user_file` work in the same folder. Paths are relative to it, paths that
+leave it are refused, and an existing file is replaced only when Claude sets
+`overwrite`. So these four tools reach `files/` and nothing else in the store,
+which also holds the YouTube session and every record; answers are read through
+`read_saved_transcript_or_answer`.
 
 ## What Claude is told, and where
 
@@ -93,34 +94,39 @@ the tools whose names fit, and only then has their descriptions, whole. The
 server's instructions reach it with the message after one of the server's tools
 has run, and only their first 4,095 characters, then "… [truncated]" (measured
 on 2026-12-03 and 2026-12-24, not documented). Claude Code has the instructions
-from the start. claude.ai keeps a copy of the
-tool list and fetches it again when it connects to run a tool, so a change to
-the descriptions reaches new chats after any tool call, without reconnecting.
+from the start. claude.ai keeps a copy of the tool list, which it often fetches
+again when it runs a tool, but not always: after a change to the tools,
+disconnect and connect the connector in its settings, and use a new chat.
 Everything Claude is told also stays in the chat's context, where text that
 does not apply to the moment can mislead. So guidance
 is placed by when Claude needs it:
 
-- **For the first choice: the tool's name.** It says what the tool gives. Asked
-  for a video's views, Claude once loaded `video_info` by its name, found no
-  views in it, and left this connector for another, while a tool here could
-  answer under a name that did not say so.
+- **For the first choice: the tool's name.** It is a verb and then exactly what
+  the tool gives or changes, and where it goes if it goes somewhere, however
+  long that makes it (the limit is 128 characters, of which the connector's own
+  name takes up to 38). Words that could mean anything, such as info, material
+  or stats, are left out, and so is a name that only says which model answers.
+  Asked for a video's views, Claude once loaded a tool called `video_info`,
+  found no views in it, and left this connector for another, while a tool here
+  could answer under a name that did not say so.
 - **For every later choice: the server's instructions.** What each tool is for,
   every one of them (a test checks that, and that the text stays under the cut),
   then the rules that span the tools (those needed from the first call are in
-  the tools' descriptions too): captions first,
-  `transcribe` for speech without them or for who said what; for what is shown,
-  `stills`, at times found by a `gemini` overview or, without Gemini, from what
-  is said, and only Gemini for motion; `video_info`
+  the tools' descriptions too): captions first, `transcribe_video_speech` for
+  speech without them or for who said what; for what is shown,
+  `get_video_frames_at_times`, at times found by an
+  `ask_gemini_about_video_clip` overview or, without Gemini, from what is said,
+  and only Gemini for motion; `get_title_length_caption_language_and_saved_work`
   once when a video first comes up, since it shows what is saved; every request
-  is paid and a saved answer is not, so use one when it covers the need, and
-  ask for small clips; change a failed request rather than repeat it; settings
-  unset at first, changed for a stated reason; `wait: false` for requests in
-  parallel; say what came from which model and what remains uncertain; delete
-  only with the user; save only what the user wants kept.
+  is paid and a saved answer is not, so use one when it covers the need, and ask
+  for small clips; change a failed request rather than repeat it; settings unset
+  at first, changed for a stated reason; `wait: false` for requests in parallel;
+  say what came from which model and what remains uncertain; delete only with
+  the user; save only what the user wants kept.
 - **While using a tool: its description and its settings' descriptions.** For
-  example how `gemini` sees and hears a clip, how to judge a transcript, how
-  small a text can be read in `stills`, and what the states in
-  `video_material` mean.
+  example how `ask_gemini_about_video_clip` sees and hears a clip, how to judge
+  a transcript, how small a text can be read in `get_video_frames_at_times`, and
+  what the states in `list_saved_transcripts_and_answers` mean.
 - **After a result: the result or the error itself.** The refusal over the
   media limit, "try again in a few minutes" for an overloaded Gemini, the
   advice on a cut-off answer, and "top up the balance" come from the skill's
@@ -138,19 +144,19 @@ skill's script saves its answer in the store:
   keeps running.
 - With `wait: false` the call returns within 2 seconds, so Claude can start
   several requests and collect them later. Three requests run at a time; the
-  rest queue. The script names an answer only once its media are ready, so for
-  a first request on a video, which downloads first, the call returns before
-  the name exists, and `video_material` shows the job getting its media until
-  then. Waiting for the name instead would hold a first request through the
-  whole download, past claude.ai's 230 seconds on a long video.
-- `video_material` shows each answer's state: running, ok, `partial` (cut off
-  at Gemini's output limit) or failed (only its record), and for each request
-  that reached Gemini the summary line's finish reason, tokens and cost, which
-  a `wait: false` call never returns itself. It also lists this
+  rest queue. The script names an answer only once its media are ready, so for a
+  first request on a video, which downloads first, the call returns before the
+  name exists, and `list_saved_transcripts_and_answers` shows the job getting
+  its media until then. Waiting for the name instead would hold a first request
+  through the whole download, past claude.ai's 230 seconds on a long video.
+- `list_saved_transcripts_and_answers` shows each answer's state: running, ok,
+  `partial` (cut off at Gemini's output limit) or failed (only its record), and
+  for each request that reached Gemini the summary line's finish reason, tokens
+  and cost, which a `wait: false` call never returns itself. It also lists this
   server's requests for the video since it started, which covers what the store
   cannot show: requests still queued here, and ones that failed before reaching
-  Gemini, such as a download refused over the media limit, with the whole
-  error, which for that refusal lists the kept videos to choose from.
+  Gemini, such as a download refused over the media limit, with the whole error,
+  which for that refusal lists the kept videos to choose from.
 - An identical request (same video, span, prompt and settings) sent
   while one is running, from here or from Claude Code, waits for it and returns
   its answer; `repeat` sends it anyway.
@@ -164,21 +170,24 @@ skill's script saves its answer in the store:
   thinking, is kept by the skill's script beside the answer and in the store's
   `gemini-requests.jsonl`, with the caller given as `connector`; see the
   skill's README.
-- Every request to YouTube that `video_info` and `captions` make is recorded
-  by the skill's script in the store's `youtube-requests.jsonl`, also with
-  the caller `connector`, and YouTube's whole reply to one that was not ok is
-  kept in `youtube-replies/`; see the skill's README.
+- Every request to YouTube that
+  `get_title_length_caption_language_and_saved_work` and `get_youtube_captions`
+  make is recorded by the skill's script in the store's
+  `youtube-requests.jsonl`, also with the caller `connector`, and YouTube's
+  whole reply to one that was not ok is kept in `youtube-replies/`; see the
+  skill's README.
 - The connector uses the same YouTube session as Claude Code, kept by the
-  skill's script in the store's `youtube-session/`, so a restart does not
-  start a new one, and a session Claude Code renewed is taken up on the next
-  call. When YouTube's bot check refuses a video, the script asks again for
-  about a minute, with a new session for the last two tries, before
-  `video_info` or `captions` report the error; see the skill's README.
+  skill's script in the store's `youtube-session/`, so a restart does not start
+  a new one, and a session Claude Code renewed is taken up on the next call.
+  When YouTube's bot check refuses a video, the script asks again for about a
+  minute, with a new session for the last two tries, before
+  `get_title_length_caption_language_and_saved_work` or `get_youtube_captions`
+  report the error; see the skill's README.
 
 ## Gemini settings
 
-`gemini` takes optional settings, which the skill's script passes to Gemini and
-records with the request:
+`ask_gemini_about_video_clip` takes optional settings, which the skill's script
+passes to Gemini and records with the request:
 
 | Setting | Unset means |
 |---|---|
@@ -198,11 +207,13 @@ together from what the results report.
 
 - The `work-with-youtube` skill, commit `985d042` or later, installed by
   following its README, with everything listed in the Requirements section of
-  its [`SKILL.md`](https://github.com/DRanger666/claude-code-youtube-skill/blob/main/SKILL.md#requirements)
+  its
+  [`SKILL.md`](https://github.com/DRanger666/claude-code-youtube-skill/blob/main/SKILL.md#requirements)
   (Linux, its programs, the OpenRouter key, the YouTube Data API key for
-  `search_youtube` and `video_stats`, network), except the YouTube MCP server, which the connector does
-  not use. The connector runs the skill's scripts, and `youtube_video.mjs` uses the
-  youtubei.js library that the skill's install puts beside it (`npm ci`).
+  `search_youtube` and `get_views_likes_and_comment_counts`, network), except
+  the YouTube MCP server, which the connector does not use. The connector runs
+  the skill's scripts, and `youtube_video.mjs` uses the youtubei.js library that
+  the skill's install puts beside it (`npm ci`).
 - systemd, to run the connector as a service, and Node 24.
 - A tunnel, or two: [Tailscale](https://tailscale.com), with HTTPS certificates
   and Funnel allowed for your tailnet in the admin console, or
@@ -360,7 +371,7 @@ twice.
 
 A request started over one route can be collected over the other, because both
 lead to the same store. After a paid call that failed on the way, look in
-`video_material` before sending it again: it may have run.
+`list_saved_transcripts_and_answers` before sending it again: it may have run.
 
 ## Keeping it reachable
 
