@@ -347,6 +347,35 @@ which route to use. It measures from your computer; Claude's requests start
 elsewhere, so a route it calls working can still fail for Claude, though a dead
 relay shows.
 
+## Versions and updates
+
+| | Version | Updated |
+|---|---|---|
+| `@modelcontextprotocol/sdk` (the MCP protocol and the OAuth endpoints), Express (the web server), Zod (checks what the tools are given) | locked exactly, in [`package.json`](package.json) and, with every package they bring, [`package-lock.json`](package-lock.json) | by hand |
+| Node.js | 24 or later | with the system |
+| the `work-with-youtube` skill | the commit under [Requirements](#requirements), or later; checked when the server starts | by hand, with this repository |
+| yt-dlp, youtubei.js, ffmpeg | the skill's: see its [Versions and updates](https://github.com/DRanger666/claude-code-youtube-skill#versions-and-updates) | as described there |
+| Tailscale, ngrok | not tied to a version | with the system, or as each describes |
+
+The three libraries are locked so that an install today and one in a year run the
+same code. Since the server is reachable from the internet, a security notice is
+the main reason to update them; the other is a change in how claude.ai talks to
+MCP servers. To see whether there is either, and to move to a version:
+
+```sh
+npm outdated
+npm audit
+npm install --save-exact PACKAGE@VERSION
+```
+
+Then run `npm test`, restart the service, and call a tool from claude.ai. A
+notice can be about something the server does not use, such as Windows or another
+hosting service, so read what it affects.
+
+How claude.ai behaves (how much of the instructions it passes on, how long it
+waits for a tool) is measured, not documented, and can change without notice. The
+dates are given where this README relies on it.
+
 ## Connect Claude
 
 In claude.ai, open Settings → Connectors → Add custom connector. Add one
