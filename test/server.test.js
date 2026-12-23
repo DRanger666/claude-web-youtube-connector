@@ -37,7 +37,7 @@ test('lists exactly the YouTube tools and sends the usage rules', async () => {
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((tool) => tool.name).sort(),
     ['captions', 'copy_answer', 'delete_answer', 'delete_video_media', 'gemini', 'list_files', 'read_file',
-      'read_material', 'save_file', 'search', 'stills', 'stored_videos', 'transcribe', 'video_info', 'video_material',
+      'read_material', 'save_file', 'search_youtube', 'stills', 'stored_videos', 'transcribe', 'video_info', 'video_material',
       'video_stats']);
   // One place says which tool to use when; a tool's description speaks of itself.
   assert.match(client.getInstructions(), /captions first.*\btranscribe\b.*without usable captions, or when it\s+matters who said what/s);
@@ -75,11 +75,11 @@ test('the instructions arrive whole and name every tool, and each tool carries i
   assert.match(describe('captions'), /translate them yourself/);
   // Which captions a video has is video_info's to say: YouTube's search calls
   // a video with automatic captions captionless.
-  assert.doesNotMatch(JSON.stringify(tools.find((tool) => tool.name === 'search')), /caption|transcri|Gemini/i);
-  assert.match(describe('search'), /channel alone for its newest videos/);
+  assert.doesNotMatch(JSON.stringify(tools.find((tool) => tool.name === 'search_youtube')), /caption|transcri|Gemini/i);
+  assert.match(describe('search_youtube'), /channel alone for its newest videos/);
   assert.match(describe('video_stats'), /views, likes and number of comments/);
-  assert.match(describe('search'), /not saved anywhere/);
-  assert.match(describe('search'), /running low, tell the user/);
+  assert.match(describe('search_youtube'), /not saved anywhere/);
+  assert.match(describe('search_youtube'), /running low, tell the user/);
   assert.match(describe('captions'), />> means YouTube noticed a change of speaker: it never says who/);
   // Each tool's download note speaks of what that tool downloads.
   assert.doesNotMatch(describe('stills'), /audio|transcript|Gemini/i);

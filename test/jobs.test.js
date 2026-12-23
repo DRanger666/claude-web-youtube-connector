@@ -115,10 +115,10 @@ test('settings chosen by Claude reach the script, and its summary comes back', a
   assert.match(text, /\nrequest fake ok; --caller connector --start 0 --end 60 --allow-over-media-limit --repeat --model gemini-test --thinking-level low --max-output-tokens 30000 --note dense speech$/);
 });
 
-test('search passes on what was asked, the words last and after --', async () => {
-  assert.equal(await call('search', { words: '-shorts physics', channel: '@physics', most_viewed: true, hd: false, after: '2026-01-01', count: 5 }),
+test('search_youtube passes on what was asked, the words last and after --', async () => {
+  assert.equal(await call('search_youtube', { words: '-shorts physics', channel: '@physics', most_viewed: true, hd: false, after: '2026-01-01', count: 5 }),
     '[--channel=@physics][--after=2026-01-01][--most-viewed][--count=5][--][-shorts physics]');
-  assert.equal(await call('search', { channel: '@physics' }), '[--channel=@physics]');
+  assert.equal(await call('search_youtube', { channel: '@physics' }), '[--channel=@physics]');
 });
 
 test('video_stats looks up each video, an ID that begins with a hyphen too', async () => {
@@ -127,9 +127,9 @@ test('video_stats looks up each video, an ID that begins with a hyphen too', asy
 });
 
 test('a refused search says only why', async () => {
-  assert.equal(await call('search', { words: 'used up' }), 'Today\'s YouTube searches are used up');
-  assert.equal(await call('search', { words: 'clash' }), 'A playlist is listed whole');
-  assert.equal((await client.callTool({ name: 'search', arguments: { words: 'x', after: 'last week' } })).isError, true);
+  assert.equal(await call('search_youtube', { words: 'used up' }), 'Today\'s YouTube searches are used up');
+  assert.equal(await call('search_youtube', { words: 'clash' }), 'A playlist is listed whole');
+  assert.equal((await client.callTool({ name: 'search_youtube', arguments: { words: 'x', after: 'last week' } })).isError, true);
 });
 
 test('stills come back as pictures, each after its time, and their files are deleted', async () => {

@@ -34,7 +34,7 @@ const WAIT_SECONDS = Number(process.env.WAIT_SECONDS ?? 200);
 // How to use a tool goes in its description; what to do after a result goes in
 // that result or its error.
 const INSTRUCTIONS = `YouTube tools that run on the user's own computer. What each is for:
-- search: find videos, channels or playlists; what a channel posted lately.
+- search_youtube: find videos, channels or playlists; what a channel posted lately.
 - video_stats: how given videos are doing now: views, likes, comments.
 - video_info: a video's title, channel, length, captions, and what is saved.
 - captions: what was said, from YouTube. Free.
@@ -187,7 +187,7 @@ export function createServer() {
 
   const day = (what) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'a date written YYYY-MM-DD').optional().describe(what);
 
-  server.registerTool('search', {
+  server.registerTool('search_youtube', {
     description: 'Search YouTube, as with its search box: videos on a topic, one the user half remembers, or channels and '
       + 'playlists. Each video comes with its title, link, channel and the channel\'s ID, date, length, views, likes, number '
       + 'of comments and the start of its description. When a channel in the results interests the user, go on inside it: '
@@ -215,7 +215,7 @@ export function createServer() {
       page: z.string().optional().describe('The next page: the code at the end of the last result, with everything else the same'),
     },
     annotations: { readOnlyHint: true, openWorldHint: true },
-  }, (request) => toolResult('search', () => searchYouTube(request)));
+  }, (request) => toolResult('search_youtube', () => searchYouTube(request)));
 
   server.registerTool('video_stats', {
     description: 'How YouTube videos are doing right now: views, likes and number of comments, with each video\'s title, link, '
