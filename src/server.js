@@ -24,8 +24,8 @@ const ROUTES = routesFrom(process.env.PUBLIC_URL ?? `http://127.0.0.1:${PORT}`);
 const WAIT_SECONDS = Number(process.env.WAIT_SECONDS ?? 200);
 
 // What each tool is for, and what applies across them. claude.ai passes on
-// only the first 4,095 characters, and only from the message after one of this
-// server's tools has run in the chat. Before that Claude has the tools' names
+// only the first 4,095 characters, together with the result of the first of this
+// server's tools that runs in a chat. Before that Claude has the tools' names
 // alone, and a tool's description only once it loads that tool (measured
 // 2026-12-03 and 2026-12-24). So a tool's name must say what it gives, and a
 // rule that must hold from the first call is in the tool's description too.

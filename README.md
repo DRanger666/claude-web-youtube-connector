@@ -92,14 +92,14 @@ which also holds the YouTube session and every record; answers are read through
 
 On claude.ai a chat starts with the tools' names and nothing else. Claude loads
 the tools whose names fit, and only then has their descriptions, whole. The
-server's instructions reach it with the message after one of the server's tools
-has run, and only their first 4,095 characters, then "… [truncated]" (measured
-on 2026-12-03 and 2026-12-24, not documented). Claude Code has the instructions
-from the start. claude.ai keeps a copy of the tool list, which it often fetches
-again when it runs a tool, but not always: after a change to the tools,
-disconnect and connect the connector in its settings, and use a new chat.
-Everything Claude is told also stays in the chat's context, where text that
-does not apply to the moment can mislead. So guidance
+server's instructions reach it together with the result of the first of the
+server's tools that it runs, since claude.ai asks the server for nothing before
+that, and only their first 4,095 characters, then "… [truncated]" (measured, not
+documented). Claude Code has the instructions from the start. claude.ai keeps a
+copy of the tool list, which it often fetches again when it runs a tool, but not
+always: after a change to the tools, disconnect and connect the connector in its
+settings, and use a new chat. Everything Claude is told also stays in the chat's
+context, where text that does not apply to the moment can mislead. So guidance
 is placed by when Claude needs it:
 
 - **For the first choice: the tool's name.** It is a verb and then exactly what
@@ -377,8 +377,8 @@ Then run `npm test`, restart the service, and call a tool from claude.ai. A
 notice can be about something the server does not use, such as Windows or another
 hosting service, so read what it affects.
 
-How claude.ai behaves (how much of the instructions it passes on, how long it
-waits for a tool) is measured, not documented, and can change without notice.
+How claude.ai behaves (when it passes on the instructions, and how much of them)
+is in part measured, not documented, and can change without notice.
 This README says so wherever it relies on such a measurement.
 
 ## Connect Claude
