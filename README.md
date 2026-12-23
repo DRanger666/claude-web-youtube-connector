@@ -373,8 +373,8 @@ notice can be about something the server does not use, such as Windows or anothe
 hosting service, so read what it affects.
 
 How claude.ai behaves (how much of the instructions it passes on, how long it
-waits for a tool) is measured, not documented, and can change without notice. The
-dates are given where this README relies on it.
+waits for a tool) is measured, not documented, and can change without notice.
+This README says so wherever it relies on such a measurement.
 
 ## Connect Claude
 
