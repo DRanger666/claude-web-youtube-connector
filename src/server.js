@@ -20,7 +20,7 @@ const PORT = Number(process.env.PORT ?? 8790);
 // The addresses Claude uses, one for each tunnel, such as
 // https://machine.example.ts.net; the server itself listens only on this machine.
 const ROUTES = routesFrom(process.env.PUBLIC_URL ?? `http://127.0.0.1:${PORT}`);
-// claude.ai stops waiting for a tool after 230 seconds; answer before that.
+// claude.ai stops waiting for a tool after 240 seconds; answer before that.
 const WAIT_SECONDS = Number(process.env.WAIT_SECONDS ?? 200);
 
 // What each tool is for, and what applies across them. claude.ai passes on

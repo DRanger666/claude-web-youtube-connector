@@ -135,8 +135,9 @@ is placed by when Claude needs it:
 
 ## Long requests
 
-claude.ai stops waiting for a tool after about 230 seconds (observed, not
-documented), and runs one tool call at a time. A request to Gemini or to the
+claude.ai stops waiting for a tool after
+[240 seconds](https://claude.com/docs/connectors/building#design-within-the-size-and-timeout-limits),
+and runs one tool call at a time. A request to Gemini or to the
 speech-to-text model can take longer, so each one runs as a job, and the
 skill's script saves its answer in the store:
 
@@ -149,7 +150,7 @@ skill's script saves its answer in the store:
   first request on a video, which downloads first, the call returns before the
   name exists, and `list_saved_transcripts_and_answers` shows the job getting
   its media until then. Waiting for the name instead would hold a first request
-  through the whole download, past claude.ai's 230 seconds on a long video.
+  through the whole download, past claude.ai's limit on a long video.
 - `list_saved_transcripts_and_answers` shows each answer's state: running, ok,
   `partial` (cut off at Gemini's output limit) or failed (only its record), and
   for each request that reached Gemini the summary line's finish reason, tokens
